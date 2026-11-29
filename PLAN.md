@@ -84,6 +84,8 @@
 - React/Vue、Node.js/npm 构建系统、Docker、Redis、Celery、SQLAlchemy/Alembic。
 - 未经批准的网页爬虫、自动抓取 Steam 账号隐私页面。
 
+> 例外（v1.1 扩展，见 §9 S9）：允许用户**自行导出/保存** Steam 消费历史页面或粘贴文本后由后端解析，不涉及登录凭据托管、不发起需要登录的抓取请求；该扩展不改动 6 张表结构，也不新增第三方依赖。
+
 **课程演示优先保证“可用 CRUD + 真实数据库统计 + 同步链路”，避免超出单人 16 学时的工作量。**
 
 ## 2. 部署与架构
@@ -434,6 +436,7 @@ steam-library/
 │   └── skills/
 │       └── git-commit-rules/
 │           └── SKILL.md
+├── docs/                  # 本地设计笔记，已加入 .gitignore，不纳入版本控制
 ├── README.md
 ├── .python-version
 ├── pyproject.toml
@@ -454,6 +457,8 @@ steam-library/
 ├── services/
 │   ├── steam_api.py
 │   ├── game_service.py
+│   ├── purchase_service.py
+│   ├── purchase_import_service.py   # v1.1：购买记录批量导入解析/预检/落库
 │   └── stats_service.py
 ├── templates/
 │   ├── base.html
@@ -474,8 +479,10 @@ steam-library/
     ├── test_smoke.py
     ├── test_steam_api.py
     ├── test_stats.py
+    ├── test_purchase_import.py        # v1.1：导入解析/匹配/事务测试
     └── fixtures/
-        └── steam_owned_games.json
+        ├── steam_owned_games.json
+        └── purchase_import/           # v1.1：SIMULATED 解析样本（CSV/JSON/HTML）
 ```
 
 文件按阶段渐进创建，**目录是目标结构，不要求首个阶段一次性生成所有占位文件**。
@@ -495,7 +502,8 @@ steam-library/
 | S6 | 购买记录 CRUD、免费/未知消费标记 | 1.5h | 已知/未知/免费/退款数据操作与结果 |
 | S7 | SQL 统计接口 + ECharts 仪表盘 | 2h | SQL 查询结果、页面图表与数值核对 |
 | S8 | 中英文完整切换与测试、实验报告材料 | 2h | 双语对应界面、测试记录、报告截图清单 |
-| **合计** | | **16h** | |
+| S9 | **v1.1 扩展**：购买记录批量导入（模板/Steam 导出解析 → 预检去重 → 单事务落库）+ 双语导入 UI | 3h | 解析样本测试与实际导入前后记录比对；重复导入默认不选中；未匹配/外币行受保护；`pytest`/`ruff` 通过 |
+| **合计** | | **16h（v1.0）** | |
 
 - [x] S0 已由用户审查通过
 - [x] S1 已由用户审查通过
@@ -506,6 +514,23 @@ steam-library/
 - [x] S6 已由用户审查通过
 - [x] S7 已由用户审查通过
 - [x] S8 已由用户审查通过
+- [ ] S9（v1.1 扩展，尚未开始）
+
+> S9 属于 v1.0 课程交付之后的增量功能，新增独立 `feature/purchase-import` 分支；在 `PLAN.md` 中仅登记路线与验收标准，不影响 S0–S8 的 v1.0 交付状态。
+
+### 9.1 S9 购买记录批量导入（v1.1）任务拆分
+
+S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分别审查、分别提交的原子任务：
+
+| 原子任务 | 交付范围 | 验收要点 |
+|---|---|---|
+| S9-1 解析与预检服务 | `services/purchase_import_service.py`；`tests/fixtures/purchase_import/`（标注 SIMULATED）；`tests/test_purchase_import.py` | CSV/JSON/Steam HTML/粘贴文本解析；多语言日期与币种识别；钱包充值、社区市场过滤；退款映射；游戏匹配（精确/规范化/歧义/未命中）；批内与库内指纹去重；单事务落库与回滚 |
+| S9-2 导入 API | `routes/purchases.py` 新增 `/api/purchases/import/template`、`/preview`、`/commit`；扩大 API 测试 | 模板下载、文件与粘贴文本预检、`400` 参数校验、事务回滚、实库写入与清理验证 |
+| S9-3 导入 UI 与双语 | `templates/purchases.html`、`static/js/purchases.js`、`static/js/i18n.js`（必要时 `static/css/style.css`） | 导入向导 + 预览校对表；未匹配/外币行不可误勾选；疑似重复默认取消勾选；双方言与图表/文案一致；`tests/test_i18n_parity.py` 通过；`/api/games?limit=200` 截断问题在导入与购买页下拉中修复 |
+
+**关键约束（来自设计稿，须在实现中遵守）**：不索取 Steam 密码、不代理登录态、不抓取需登录页面、不以商店现价推算历史成交价；不改动 `steam.purchases` 等 6 张表结构；仅用 Python 标准库解析；最终导入使用单事务且具备去重幂等；所有新增前端文案中英双语齐备。
+
+完整设计细节见本地 `docs/purchase-import-plan.md`（`docs/` 已在 `.gitignore` 中，不纳入仓库）。
 
 ### 阶段交付统一模板
 
