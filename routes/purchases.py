@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, Response, jsonify, render_template, request
 
-from services import purchase_service
+from services import purchase_import_service, purchase_service
 from services.purchase_service import PurchaseError
 
 bp = Blueprint("purchases", __name__)
@@ -121,6 +121,86 @@ def game_cost(game_id: int):
     payload = _cost_to_dict(summary)
     payload["game_id"] = game_id
     return jsonify(payload)
+
+
+# --- import -----------------------------------------------------------------
+
+
+@bp.get("/api/purchases/import/template")
+def import_template():
+    """Download a blank CSV (with BOM) or JSON import template."""
+    export_format = (request.args.get("format") or "csv").lower()
+    if export_format == "csv":
+        return Response(
+            purchase_import_service.csv_template_bytes(),
+            mimetype="text/csv",
+            headers={
+                "Content-Disposition": 'attachment; filename="purchases_template.csv"'
+            },
+        )
+    if export_format == "json":
+        return Response(
+            purchase_import_service.json_template(),
+            mimetype="application/json; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="purchases_template.json"'
+            },
+        )
+    return _error("format must be csv or json", 400)
+
+
+def _import_content() -> tuple[str | None, str, str | None]:
+    """Return (content, source_hint, error_message) from the request."""
+    source_hint = request.values.get("source_hint", "auto") or "auto"
+    if source_hint not in purchase_import_service.SOURCE_HINTS:
+        return None, source_hint, "invalid source_hint"
+
+    uploaded = request.files.get("file")
+    if uploaded is not None and uploaded.filename:
+        raw = uploaded.stream.read(purchase_import_service.MAX_CONTENT_BYTES + 1)
+        try:
+            return purchase_import_service.decode_content(raw), source_hint, None
+        except purchase_import_service.PurchaseImportFormatError as exc:
+            return None, source_hint, exc.message
+
+    data = request.get_json(silent=True)
+    if isinstance(data, dict):
+        content = data.get("content")
+        source_hint = data.get("source_hint", source_hint) or "auto"
+        if source_hint not in purchase_import_service.SOURCE_HINTS:
+            return None, source_hint, "invalid source_hint"
+        if not isinstance(content, str):
+            return None, source_hint, "content must be a string"
+        return content, source_hint, None
+
+    content = request.form.get("content")
+    if isinstance(content, str) and content:
+        return content, source_hint, None
+    return None, source_hint, "file or content is required"
+
+
+@bp.post("/api/purchases/import/preview")
+def import_preview():
+    content, source_hint, message = _import_content()
+    if content is None:
+        return _error(message or "file or content is required", 400)
+    try:
+        preview = purchase_import_service.build_preview(content, source_hint=source_hint)
+    except purchase_import_service.PurchaseImportError as exc:
+        return _error(exc.message, 400)
+    return jsonify(preview)
+
+
+@bp.post("/api/purchases/import/commit")
+def import_commit():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _error("request body must be a JSON object", 400)
+    try:
+        result = purchase_import_service.commit_import(data.get("items"))
+    except purchase_import_service.PurchaseImportValidationError as exc:
+        return _error(exc.message, 400)
+    return jsonify(result), 201
 
 
 def register_error_handlers(app) -> None:
