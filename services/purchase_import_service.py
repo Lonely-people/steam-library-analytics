@@ -696,7 +696,7 @@ def _template_item(
     purchase_type = (purchase_type_text.strip() or "base").lower()
     if purchase_type not in PURCHASE_TYPES:
         raise PurchaseImportFormatError(
-            f"row {row_index}: purchase_type must be base or dlc"
+            f"row {row_index}: purchase_type must be base, dlc or bundle"
         )
     status = (status_text.strip() or "paid").lower()
     if status not in PURCHASE_STATUSES:
@@ -919,7 +919,7 @@ def json_template() -> str:
             "purchase_date": "YYYY-MM-DD or empty",
             "paid_amount": "non-negative amount, at most 2 decimals",
             "currency": "CNY (default); other codes require manual conversion",
-            "purchase_type": "base | dlc",
+            "purchase_type": "base | dlc | bundle",
             "status": "paid | refunded",
             "mark_records_complete": "true | false",
             "notes": "optional text",

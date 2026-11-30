@@ -30,10 +30,11 @@ def test_parse_amount_rules():
 def test_clean_type_and_status():
     assert purchase_service._clean_type(None) == "base"
     assert purchase_service._clean_type("dlc") == "dlc"
+    assert purchase_service._clean_type("bundle") == "bundle"
     assert purchase_service._clean_status(None) == "paid"
     assert purchase_service._clean_status("refunded") == "refunded"
     with pytest.raises(purchase_service.PurchaseValidationError):
-        purchase_service._clean_type("bundle")
+        purchase_service._clean_type("expansion")
     with pytest.raises(purchase_service.PurchaseValidationError):
         purchase_service._clean_status("pending")
 

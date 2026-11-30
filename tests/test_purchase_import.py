@@ -224,7 +224,7 @@ def test_csv_foreign_currency_requires_conversion():
         ("game_name\nHades\n", "paid_amount"),
         ("game_name,paid_amount\nHades,-5\n", "cannot be negative"),
         ("game_name,paid_amount,purchase_date\nHades,10,2025-02-30\n", "invalid purchase_date"),
-        ("game_name,paid_amount,purchase_type\nHades,10,bundle\n", "purchase_type"),
+        ("game_name,paid_amount,purchase_type\nHades,10,addon\n", "purchase_type"),
         ("game_name,paid_amount,status\nHades,10,pending\n", "status"),
         ("game_name,paid_amount,currency\nHades,10,USDX\n", "invalid currency"),
         ("game_name,paid_amount\nHades,1.234\n", "at most 2 decimals"),

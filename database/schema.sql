@@ -97,8 +97,7 @@ CREATE TABLE IF NOT EXISTS steam.purchases (
                    REFERENCES steam.library_entries(library_id) ON DELETE CASCADE,
     purchase_date  DATE,
     paid_amount    NUMERIC(10, 2) NOT NULL CHECK (paid_amount >= 0),
-    purchase_type  VARCHAR(8)     NOT NULL DEFAULT 'base'
-                   CHECK (purchase_type IN ('base', 'dlc')),
+    purchase_type  VARCHAR(8)     NOT NULL DEFAULT 'base',
     status         VARCHAR(8)     NOT NULL DEFAULT 'paid'
                    CHECK (status IN ('paid', 'refunded')),
     notes          TEXT,
@@ -118,6 +117,13 @@ CREATE INDEX IF NOT EXISTS idx_purchases_date ON steam.purchases (purchase_date)
 ALTER TABLE steam.purchases DROP CONSTRAINT IF EXISTS purchases_purchase_date_day_ck;
 ALTER TABLE steam.purchases ADD CONSTRAINT purchases_purchase_date_day_ck
     CHECK (purchase_date = date_trunc('day', purchase_date));
+
+-- purchase_type allowed values. Kept as a replayable ALTER so an existing
+-- database created before the "bundle" type added it also gains the new
+-- value; existing rows already satisfy the expanded list.
+ALTER TABLE steam.purchases DROP CONSTRAINT IF EXISTS purchases_purchase_type_check;
+ALTER TABLE steam.purchases ADD CONSTRAINT purchases_purchase_type_check
+    CHECK (purchase_type IN ('base', 'dlc', 'bundle'));
 
 -- ---------------------------------------------------------------------------
 -- 6. sync_logs: independent log of each Steam sync attempt

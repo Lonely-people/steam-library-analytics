@@ -96,7 +96,7 @@ erDiagram
 | library_entries | `completion_status IN (unknown, playing, completed, abandoned, not_applicable)` | CHECK |
 | library_entries | `progress_percent BETWEEN 0 AND 100`（可空） | CHECK |
 | purchases | `paid_amount >= 0` | CHECK |
-| purchases | `purchase_type IN ('base','dlc')` | CHECK |
+| purchases | `purchase_type IN ('base','dlc','bundle')` | CHECK |
 | purchases | `status IN ('paid','refunded')` | CHECK |
 | purchases | `purchase_date = date_trunc('day', purchase_date)` | CHECK（见下） |
 | sync_logs | `status IN ('running','success','failed')`；`fetched_count >= 0` | CHECK |

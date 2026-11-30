@@ -654,7 +654,10 @@
     var typeCell = document.createElement("td");
     var type = document.createElement("select");
     type.className = "form-select form-select-sm";
-    [["base", "ptype.base"], ["dlc", "ptype.dlc"]].forEach(function (pair) {
+    var typeOptions = [
+      ["base", "ptype.base"], ["dlc", "ptype.dlc"], ["bundle", "ptype.bundle"]
+    ];
+    typeOptions.forEach(function (pair) {
       var option = document.createElement("option");
       option.value = pair[0];
       option.textContent = t(pair[1]);

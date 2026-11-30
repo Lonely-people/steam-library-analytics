@@ -347,14 +347,14 @@ erDiagram
 2. `genres`：`genre_id` PK、`steam_genre_id VARCHAR UNIQUE NULL`、`name_zh`、`name_en`；题材双语显示，不复制两套数据。（表结构已建；当前无写入数据的接口或界面，故统计中游戏均为“未分类”。）
 3. `game_genres`：`game_id`+`genre_id` 联合 PK，均 FK；允许一款游戏有多个题材。
 4. `library_entries`：`library_id` PK、`game_id UNIQUE FK`、`play_minutes BIGINT DEFAULT 0 CHECK >= 0`、`acquisition_type`、`completion_status`、`progress_percent SMALLINT NULL CHECK 0..100`、`purchase_records_complete BOOLEAN DEFAULT FALSE`、`is_hidden BOOLEAN DEFAULT FALSE`、`last_synced_at`。Steam API 不提供统一剧情通关进度，**进度/通关状态由用户维护，不可根据时长推断已通关**。
-5. `purchases`：`purchase_id` PK、`library_id FK`、`purchase_date`（`DATE`，另有 `CHECK (purchase_date = date_trunc('day', purchase_date))` 强制日粒度）、`paid_amount NUMERIC(10,2) CHECK >= 0`、`purchase_type(base/dlc)`、`status(paid/refunded)`、`notes`；一个游戏可对应多条记录。仅处理人民币、完整退款；部分退款暂不支持。v1.1 批量导入亦沿用该约束（外币需先折算为 CNY）。
+5. `purchases`：`purchase_id` PK、`library_id FK`、`purchase_date`（`DATE`，另有 `CHECK (purchase_date = date_trunc('day', purchase_date))` 强制日粒度）、`paid_amount NUMERIC(10,2) CHECK >= 0`、`purchase_type(base/dlc/bundle)`、`status(paid/refunded)`、`notes`；一个游戏可对应多条记录。仅处理人民币、完整退款；部分退款暂不支持。v1.1 批量导入亦沿用该约束（外币需先折算为 CNY）；v1.2 新增 `bundle`，表示“本体+DLC”等捆绑包购买，一条记录仍只对应一个游戏。
 6. `sync_logs`：`sync_id` PK、`sync_started_at`、`sync_finished_at`、`status(running/success/failed)`、`fetched_count`、`message`；独立日志表，不强造游戏外键。
 
 枚举值作为稳定英文代码存储，而不是中文界面词：
 - `acquisition_type`: `unknown`, `paid`, `free_to_play`, `free_claimed`, `gift`。
 - `completion_status`: `unknown`, `playing`, `completed`, `abandoned`, `not_applicable`。
 - `purchases.status`: `paid`, `refunded`。
-- `purchase_type`: `base`, `dlc`。
+- `purchase_type`: `base`, `dlc`, `bundle`。
 
 索引重点：购买日期、`game_genres.genre_id`、Steam AppID（唯一索引自动实现）；不要无根据增加大量索引。
 

@@ -103,6 +103,7 @@
 
       "ptype.base": "基础游戏",
       "ptype.dlc": "DLC",
+      "ptype.bundle": "捆绑包",
       "pstatus.paid": "已支付",
       "pstatus.refunded": "已退款",
 
@@ -324,6 +325,7 @@
 
       "ptype.base": "Base game",
       "ptype.dlc": "DLC",
+      "ptype.bundle": "Bundle",
       "pstatus.paid": "Paid",
       "pstatus.refunded": "Refunded",
 

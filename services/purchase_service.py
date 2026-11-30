@@ -20,7 +20,7 @@ from typing import Any
 
 from database.db import get_connection
 
-PURCHASE_TYPES = ("base", "dlc")
+PURCHASE_TYPES = ("base", "dlc", "bundle")
 PURCHASE_STATUSES = ("paid", "refunded")
 
 
@@ -206,7 +206,7 @@ def get_purchase(purchase_id: int) -> Purchase:
 def _clean_type(value: Any) -> str:
     value = value or "base"
     if value not in PURCHASE_TYPES:
-        raise PurchaseValidationError("purchase_type must be base or dlc")
+        raise PurchaseValidationError("purchase_type must be base, dlc or bundle")
     return value
 
 

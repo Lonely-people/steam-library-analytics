@@ -50,12 +50,26 @@ def main() -> int:
     assert r.status_code == 201
     p1 = r.get_json()
 
+    print("\n=== bundle purchase round-trips ===")
+    r = client.post("/api/purchases", json={
+        "game_id": paid_id, "purchase_date": "2025-04-01",
+        "paid_amount": "198.00", "purchase_type": "bundle", "status": "paid",
+    })
+    print("POST bundle ->", r.status_code, r.get_json())
+    assert r.status_code == 201 and r.get_json()["purchase_type"] == "bundle"
+    bundle_id = r.get_json()["purchase_id"]
+    r = client.get("/api/purchases", query_string={"game_id": paid_id})
+    types = {item["purchase_type"] for item in r.get_json()["items"]}
+    print("listed types ->", sorted(types))
+    assert "bundle" in types and "base" in types
+    assert client.delete(f"/api/purchases/{bundle_id}").status_code == 200
+
     print("\n=== validation ===")
     cases = [
         ("negative amount", {"game_id": paid_id, "paid_amount": "-1"}),
         ("three decimals", {"game_id": paid_id, "paid_amount": "1.234"}),
         ("bad date", {"game_id": paid_id, "paid_amount": "10", "purchase_date": "2025-13-40"}),
-        ("bad type", {"game_id": paid_id, "paid_amount": "10", "purchase_type": "bundle"}),
+        ("bad type", {"game_id": paid_id, "paid_amount": "10", "purchase_type": "expansion"}),
         ("bad status", {"game_id": paid_id, "paid_amount": "10", "status": "pending"}),
         ("missing amount", {"game_id": paid_id}),
         ("unknown game", {"game_id": 999999999, "paid_amount": "10"}),

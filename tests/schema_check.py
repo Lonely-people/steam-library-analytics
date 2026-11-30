@@ -94,7 +94,7 @@ def check_constraints(conn) -> int:
             ("negative paid_amount",
              "INSERT INTO steam.purchases (library_id, paid_amount) VALUES (%s, -1)"),
             ("invalid purchase_type",
-             "INSERT INTO steam.purchases (library_id, paid_amount, purchase_type) VALUES (%s, 10, 'bogus')"),
+             "INSERT INTO steam.purchases (library_id, paid_amount, purchase_type) VALUES (%s, 10, 'addon')"),
             ("invalid purchase status",
              "INSERT INTO steam.purchases (library_id, paid_amount, status) VALUES (%s, 10, 'bogus')"),
             ("invalid source",
@@ -143,6 +143,23 @@ def check_constraints(conn) -> int:
             finally:
                 cur.execute("ROLLBACK TO SAVEPOINT uniq")
                 cur.execute("RELEASE SAVEPOINT uniq")
+
+        # Every allowed purchase_type, including "bundle", must be accepted.
+        for purchase_type in ("base", "dlc", "bundle"):
+            cur.execute("SAVEPOINT ptype")
+            try:
+                cur.execute(
+                    "INSERT INTO steam.purchases (library_id, paid_amount, purchase_type) "
+                    "VALUES (%s, 10, %s)",
+                    (library_id, purchase_type),
+                )
+                print(f"  {'purchase_type ' + purchase_type:30s} -> accepted (expected)")
+            except Exception as exc:  # noqa: BLE001
+                print(f"  {'purchase_type ' + purchase_type:30s} -> {type(exc).__name__} (BAD)")
+                failures += 1
+            finally:
+                cur.execute("ROLLBACK TO SAVEPOINT ptype")
+                cur.execute("RELEASE SAVEPOINT ptype")
 
         # A date-only value must still be accepted by the day-granularity check.
         cur.execute("SAVEPOINT okday")
