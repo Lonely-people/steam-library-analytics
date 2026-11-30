@@ -73,6 +73,46 @@ def main() -> int:
     print(f"selected rows: {len(selected)}; none foreign/unmatched/duplicate")
     assert any(game["game_id"] == hades_id for game in preview["games"])
 
+    print("\n=== bundled and split orders (SIMULATED) ===")
+    bundle_html = (
+        (FIXTURES / "steam_history_bundles.html").read_text(encoding="utf-8")
+        .replace(">Hades<", f">{PREFIX} Hades<")
+        .replace(
+            ">The Witcher 3: Wild Hunt<",
+            f">{PREFIX} The Witcher 3: Wild Hunt<",
+        )
+    )
+    bundle_preview = svc.build_preview(bundle_html)
+    bundle_rows = [
+        item for item in bundle_preview["items"] if item["purchase_type"] == "bundle"
+    ]
+    assert {item["raw_title"] for item in bundle_rows if item["matched_game_id"]} == {
+        f"{PREFIX} The Witcher 3: Wild Hunt", f"{PREFIX} Hades",
+    }, bundle_rows
+    elden = next(
+        item for item in bundle_rows if item["raw_title"] == "ELDEN RING"
+    )
+    assert elden["matched_game_id"] is None
+    assert "ELDEN RING - Season Pass" in elden["notes"]
+    assert "ELDEN RING - Soundtrack" in elden["notes"]
+    witcher_bundle = next(
+        item for item in bundle_rows
+        if item["raw_title"] == f"{PREFIX} The Witcher 3: Wild Hunt"
+    )
+    assert witcher_bundle["matched_game_id"] == witcher_id
+    assert witcher_bundle["paid_amount"] == "128.00"
+    assert witcher_bundle["selected"] is True
+    print("bundle rows ->", [(i["raw_title"], i["paid_amount"]) for i in bundle_rows])
+
+    split_rows = [
+        item for item in bundle_preview["items"]
+        if item["order_title"] == "Hollow Knight / Hollow Knight: Silksong"
+    ]
+    assert len(split_rows) == 2
+    assert all(row["paid_amount"] is None for row in split_rows)
+    assert all(row["selected"] is False for row in split_rows)
+    print("split rows ->", [(i["raw_title"], i["paid_amount"]) for i in split_rows])
+
     print("\n=== commit (single transaction) ===")
     items = [
         {

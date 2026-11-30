@@ -105,9 +105,11 @@ def test_english_history_parses_and_filters_non_games():
         "Hades",
         "Hollow Knight: Silksong - Soundtrack",
         "Hades",
-        "Orange Box Pack / Portal 2",
+        "Orange Box Pack",  # multi-game order split, one row per game
+        "Portal 2",
         "Mystery Game",
     ]
+    assert result.row_count == 10
 
     hades = result.items[0]
     assert hades.purchase_date == dt.date(2025, 6, 8)
@@ -130,9 +132,17 @@ def test_english_history_parses_and_filters_non_games():
     assert refund.paid_amount == Decimal("46.00")
 
     bundle = result.items[6]
+    assert bundle.raw_title == "Orange Box Pack"
+    assert bundle.item_names == ["Orange Box Pack"]
     assert bundle.is_bundle_hint is True
-    assert bundle.item_names == ["Orange Box Pack", "Portal 2"]
-    assert "bundle_multiple_items" in bundle.warnings
+    assert bundle.purchase_type == "base"
+    assert bundle.paid_amount is None, "a split order total must not be allocated"
+    assert bundle.order_title == "Orange Box Pack / Portal 2"
+    assert "order_split" in bundle.warnings
+    portal = result.items[7]
+    assert portal.order_index == 1
+    assert portal.order_title == "Orange Box Pack / Portal 2"
+    assert portal.raw_amount_text == "¥ 100.00"
 
 
 def test_chinese_history_parses_refund_and_wallet():
@@ -151,6 +161,89 @@ def test_chinese_history_parses_refund_and_wallet():
 def test_html_without_wallet_rows_is_rejected():
     with pytest.raises(svc.PurchaseImportFormatError):
         svc.parse_steam_html("<html><body><p>nothing</p></body></html>")
+
+
+# --- bundled and multi-game orders -----------------------------------------
+
+
+def test_base_plus_dlc_row_becomes_one_bundle_record():
+    result = svc.parse_steam_html(_read("steam_history_bundles.html"))
+    witcher = result.items[0]
+    assert witcher.raw_title == "The Witcher 3: Wild Hunt"
+    assert witcher.purchase_type == "bundle"
+    assert witcher.paid_amount == Decimal("128.00"), "a bundle keeps the order total"
+    assert witcher.is_bundle_hint is True
+    assert "bundle_pair" in witcher.warnings
+    assert "The Witcher 3: Wild Hunt - Expansion Pass" in witcher.notes
+    assert (
+        witcher.order_title
+        == "The Witcher 3: Wild Hunt / The Witcher 3: Wild Hunt - Expansion Pass"
+    )
+
+
+def test_bundle_detection_covers_link_and_text_forms():
+    result = svc.parse_steam_html(_read("steam_history_bundles.html"))
+    hades = result.items[1]
+    assert hades.raw_title == "Hades"
+    assert hades.purchase_type == "bundle"
+    assert hades.paid_amount == Decimal("58.00")
+
+
+def test_one_base_with_several_dlcs_is_one_bundle():
+    result = svc.parse_steam_html(_read("steam_history_bundles.html"))
+    elden = result.items[4]
+    assert elden.raw_title == "ELDEN RING"
+    assert elden.purchase_type == "bundle"
+    assert elden.paid_amount == Decimal("298.00")
+    assert "Season Pass" in elden.notes
+    assert "Soundtrack" in elden.notes
+    # The three products collapse into a single record.
+    assert len([item for item in result.items if item.raw_title == "ELDEN RING"]) == 1
+
+
+def test_bundle_owner_is_the_base_game_even_when_listed_last():
+    content = (
+        '<html><body><table>'
+        '<tr class="wallet_table_row">'
+        '<td class="wht_date">7 Sep, 2025</td>'
+        '<td class="wht_items"><a href="/app/2/">Hades - Soundtrack</a>, '
+        '<a href="/app/1/">Hades</a></td>'
+        '<td class="wht_type"><div>Purchase</div></td>'
+        '<td class="wht_total">¥ 58.00</td>'
+        '</tr></table></body></html>'
+    )
+    result = svc.parse_steam_html(content)
+    assert len(result.items) == 1
+    assert result.items[0].raw_title == "Hades"
+    assert result.items[0].purchase_type == "bundle"
+
+
+def test_order_with_two_full_games_splits_and_leaves_amount_empty():
+    result = svc.parse_steam_html(_read("steam_history_bundles.html"))
+    hollow, silksong = result.items[2], result.items[3]
+    assert (hollow.raw_title, silksong.raw_title) == ("Hollow Knight", "Hollow Knight: Silksong")
+    assert hollow.purchase_type == "base" and silksong.purchase_type == "base"
+    assert hollow.paid_amount is None and silksong.paid_amount is None
+    assert hollow.raw_amount_text == silksong.raw_amount_text == "¥ 90.00"
+    assert hollow.order_index == 0 and silksong.order_index == 1
+    assert hollow.order_title == silksong.order_title == "Hollow Knight / Hollow Knight: Silksong"
+    assert "order_split" in hollow.warnings and "order_split" in silksong.warnings
+
+
+def test_repeated_links_in_one_row_are_one_product():
+    content = (
+        '<html><body><table>'
+        '<tr class="wallet_table_row">'
+        '<td class="wht_date">1 Apr, 2025</td>'
+        '<td class="wht_items"><a href="/app/1/">Hades</a>, <a href="/app/1/">Hades</a></td>'
+        '<td class="wht_type"><div>Purchase</div></td>'
+        '<td class="wht_total">¥ 46.00</td>'
+        '</tr></table></body></html>'
+    )
+    result = svc.parse_steam_html(content)
+    assert len(result.items) == 1
+    assert result.items[0].paid_amount == Decimal("46.00")
+    assert result.items[0].purchase_type == "base"
 
 
 # --- pasted text ------------------------------------------------------------
@@ -411,8 +504,12 @@ def test_preview_marks_batch_duplicates_unselected():
 
     summary = preview["summary"]
     assert summary["duplicate_count"] == 1
-    # Soundtrack, the bundle row and Mystery Game are not library titles.
-    assert summary["unmatched_count"] == 3
+    # Soundtrack, both halves of the split order and Mystery Game are not
+    # library titles.
+    assert summary["unmatched_count"] == 4
+    # Nine products from eight game rows, plus the two skipped non-game rows.
+    assert summary["total_parsed"] == 11
+    assert summary["source_rows"] == 10
     assert summary["foreign_currency_count"] == 1  # $9.99
     assert summary["skipped_non_game_count"] == 2
     assert preview["skipped_reasons"] == {"wallet_funding": 1, "community_market": 1}
@@ -461,6 +558,55 @@ def test_preview_existing_fingerprints_returned():
     existing = [(1, "2025-06-08", "46.00", "base", "paid")]
     preview = _preview("game_name,paid_amount\nHades,10\n", existing=existing)
     assert preview["existing_fingerprints"] == [[1, "2025-06-08", "46.00", "base", "paid"]]
+
+
+# --- preview: split orders and bundles -------------------------------------
+
+
+SPLIT_GAMES = GAMES + [
+    svc.GameOption(4, "Hollow Knight", 1030300, "steam", False, False),
+    svc.GameOption(5, "Hollow Knight: Silksong", 1030301, "steam", False, False),
+]
+
+
+def test_preview_splits_order_and_binds_one_game_per_row():
+    preview = _preview(_read("steam_history_bundles.html"), games=SPLIT_GAMES)
+    order_rows = [
+        row for row in preview["items"]
+        if row["order_title"] == "Hollow Knight / Hollow Knight: Silksong"
+    ]
+    assert [row["raw_title"] for row in order_rows] == ["Hollow Knight", "Hollow Knight: Silksong"]
+    # A split order's total is not allocated, so neither row is importable
+    # until the user enters what each game actually cost.
+    assert [row["matched_game_id"] for row in order_rows] == [4, 5]
+    assert all(row["paid_amount"] is None for row in order_rows)
+    assert all(row["selected"] is False for row in order_rows)
+    assert all("order_split" in row["warnings"] for row in order_rows)
+
+
+def test_preview_split_rows_may_bind_the_same_game():
+    games = GAMES + [svc.GameOption(4, "Hollow Knight", 1030300, "steam", False, False)]
+    preview = _preview(_read("steam_history_bundles.html"), games=games)
+    silksong = next(
+        row for row in preview["items"] if row["raw_title"] == "Hollow Knight: Silksong"
+    )
+    # The parser never guesses which game a product name belongs to; a name
+    # that does not match stays unbound for the user to resolve.
+    assert silksong["match_status"] == "unmatched"
+    assert silksong["paid_amount"] is None
+    assert silksong["selected"] is False
+
+
+def test_preview_bundle_row_matches_base_game_and_is_selected():
+    preview = _preview(_read("steam_history_bundles.html"), games=SPLIT_GAMES)
+    witcher = next(
+        row for row in preview["items"] if row["raw_title"] == "The Witcher 3: Wild Hunt"
+    )
+    assert witcher["purchase_type"] == "bundle"
+    assert witcher["matched_game_id"] == 2
+    assert witcher["paid_amount"] == "128.00"
+    assert witcher["is_bundle_hint"] is True
+    assert witcher["selected"] is True, "a bundle is a single complete record"
 
 
 # --- commit validation (offline) ------------------------------------------

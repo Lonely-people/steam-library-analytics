@@ -234,6 +234,8 @@ class ParsedItem:
     notes: str | None = None
     mark_records_complete: bool = False
     is_bundle_hint: bool = False
+    order_index: int = 0
+    order_title: str | None = None
     warnings: list[str] = field(default_factory=list)
 
 
@@ -242,6 +244,7 @@ class ParseResult:
     detected_format: str
     items: list[ParsedItem]
     skipped_reasons: dict[str, int]
+    row_count: int = 0
 
 
 def _empty_skipped() -> dict[str, int]:
@@ -335,6 +338,19 @@ _GIFT_RE = re.compile(r"gift|礼物|赠礼", re.IGNORECASE)
 _DLC_RE = re.compile(
     r"dlc|season pass|soundtrack|expansion|add-?on|原声|资料片|追加内容", re.IGNORECASE
 )
+
+
+def _is_bundle(names: Sequence[str]) -> bool:
+    """True when a multi-product order is one base game plus any DLC for it.
+
+    Such an order is stored as a single bundled purchase of the base game;
+    anything else (several base games, or DLC-only lines) is split per
+    product so each can be bound separately.
+    """
+    if len(names) < 2:
+        return False
+    base = [name for name in names if not _DLC_RE.search(name)]
+    return len(base) == 1
 _REFUND_RE = re.compile(r"refund|退款", re.IGNORECASE)
 
 
@@ -351,7 +367,7 @@ def _quantise(amount: Decimal) -> Decimal:
     return amount.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def _transaction_item(
+def _transaction_items(
     *,
     row_index: int,
     date_text: str,
@@ -359,79 +375,123 @@ def _transaction_item(
     item_names: Sequence[str],
     type_text: str,
     total_text: str,
-) -> tuple[ParsedItem | None, str | None]:
-    """Turn one Steam history row into a parsed item, or a skip reason."""
+) -> tuple[list[ParsedItem], str | None]:
+    """Turn one Steam history row into one parsed item per distinct product.
+
+    A single order can list several products (base game plus DLC, or a
+    multi-game pack) under one total. Each product becomes its own row so a
+    purchase can be bound to its own game, while the shared total is kept as
+    display context only: no amount is allocated automatically, because the
+    importer must never invent a per-item price.
+
+    A row whose only items are a base game and a DLC for it is treated as a
+    bundled purchase of the base game (``purchase_type = "bundle"``).
+    """
     reason = _skip_reason(type_text, items_text)
     if reason is not None:
-        return None, reason
+        return [], reason
 
-    names = [name.strip() for name in item_names if name and name.strip()]
+    names: list[str] = []
+    for name in item_names:
+        cleaned = name.strip()
+        # Repeat links in one row are the same product, not two purchases.
+        if cleaned and cleaned not in names:
+            names.append(cleaned)
     if not names and items_text.strip():
         names = [items_text.strip()]
-    title = " / ".join(names) if names else items_text.strip()
 
-    warnings: list[str] = []
-    if len(names) > 1:
-        warnings.append("bundle_multiple_items")
+    # Full product list is captured before a base+DLC pair collapses into a
+    # single bundled record, so the order description can still list both.
+    full_order_title = " / ".join(names)
+    product_count = len(names)
 
     money: Money | None = None
     total_text = total_text.strip()
+    amount_unreadable = bool(total_text)
     if total_text:
         try:
             money = parse_money(total_text)
+            amount_unreadable = False
         except PurchaseImportFormatError:
-            warnings.append("amount_unreadable")
-    else:
-        warnings.append("amount_missing")
+            pass
 
     currency: str | None = None
-    paid_amount: Decimal | None = None
+    total_amount: Decimal | None = None
     requires_conversion = False
     if money is not None:
         currency = money.currency
         if money.currency == "CNY":
-            paid_amount = _quantise(money.amount)
+            total_amount = _quantise(money.amount)
         else:
             requires_conversion = True
-            warnings.append("currency_conversion_required")
-        if money.amount != _quantise(money.amount):
-            warnings.append("amount_rounded")
 
     parsed_date = parse_date(date_text)
-    if date_text.strip() and parsed_date is None:
-        warnings.append("unrecognised_date")
 
     status = "paid"
     if _REFUND_RE.search(type_text) or (money is not None and money.is_negative):
         status = "refunded"
 
-    purchase_type = "base"
-    if _DLC_RE.search(title):
-        purchase_type = "dlc"
-        warnings.append("dlc_suspected")
+    if len(names) > 1 and _is_bundle(names):
+        purchase_type = "bundle"
+        # The base game owns the record even when the DLC is listed first.
+        names = [name for name in names if not _DLC_RE.search(name)]
+    else:
+        purchase_type = "base"
 
     notes = type_text.strip() or None
     if _GIFT_RE.search(f"{type_text} {items_text}"):
         notes = f"{notes} · gift" if notes else "gift"
 
-    return (
-        ParsedItem(
-            row_index=row_index,
-            raw_title=title,
-            item_names=names,
-            purchase_date=parsed_date,
-            paid_amount=paid_amount,
-            currency=currency,
-            raw_amount_text=total_text,
-            requires_cny_conversion=requires_conversion,
-            purchase_type=purchase_type,
-            status=status,
-            notes=notes,
-            is_bundle_hint=len(names) > 1,
-            warnings=warnings,
-        ),
-        None,
-    )
+    split = len(names) > 1
+    if purchase_type == "bundle" or split:
+        notes = (
+            f"{notes} · order: {full_order_title}" if notes
+            else f"order: {full_order_title}"
+        )
+    per_item_amount = total_amount if not split else None
+    items: list[ParsedItem] = []
+    for position, name in enumerate(names):
+        warnings: list[str] = []
+        if split:
+            warnings.append("order_split")
+        if money is None:
+            warnings.append("amount_unreadable" if amount_unreadable else "amount_missing")
+        else:
+            if money.amount != _quantise(money.amount):
+                warnings.append("amount_rounded")
+            if requires_conversion:
+                warnings.append("currency_conversion_required")
+        if date_text.strip() and parsed_date is None:
+            warnings.append("unrecognised_date")
+        if purchase_type == "bundle":
+            warnings.append("bundle_pair")
+        elif purchase_type == "base" and _DLC_RE.search(name):
+            warnings.append("dlc_suspected")
+
+        item_type = purchase_type
+        if item_type != "bundle" and _DLC_RE.search(name):
+            item_type = "dlc"
+
+        items.append(
+            ParsedItem(
+                row_index=row_index,
+                raw_title=name,
+                item_names=[name],
+                purchase_date=parsed_date,
+                paid_amount=per_item_amount,
+                currency=currency,
+                raw_amount_text=total_text,
+                requires_cny_conversion=requires_conversion,
+                purchase_type=item_type,
+                status=status,
+                notes=notes,
+                is_bundle_hint=purchase_type == "bundle" or split,
+                order_index=position if split else 0,
+                order_title=full_order_title if product_count > 1 else None,
+                warnings=warnings,
+            )
+        )
+    return items, None
 
 
 def parse_steam_html(content: str) -> ParseResult:
@@ -444,7 +504,7 @@ def parse_steam_html(content: str) -> ParseResult:
     items: list[ParsedItem] = []
     skipped = _empty_skipped()
     for row_index, row in enumerate(parser.rows, start=1):
-        item, reason = _transaction_item(
+        parsed, reason = _transaction_items(
             row_index=row_index,
             date_text=str(row["date"]),
             items_text=str(row["items"]),
@@ -454,9 +514,8 @@ def parse_steam_html(content: str) -> ParseResult:
         )
         if reason is not None:
             skipped[reason] += 1
-        elif item is not None:
-            items.append(item)
-    return ParseResult("steam_html", items, skipped)
+        items.extend(parsed)
+    return ParseResult("steam_html", items, skipped, row_count=len(parser.rows))
 
 
 # --- pasted tab-separated text ---------------------------------------------
@@ -506,7 +565,7 @@ def parse_pasted_text(content: str) -> ParseResult:
                 f"line {row_index}: expected at least 4 tab-separated columns"
             )
         items_text = _cell(columns, items_col)
-        item, reason = _transaction_item(
+        parsed, reason = _transaction_items(
             row_index=row_index,
             date_text=_cell(columns, date_col),
             items_text=items_text,
@@ -516,9 +575,8 @@ def parse_pasted_text(content: str) -> ParseResult:
         )
         if reason is not None:
             skipped[reason] += 1
-        elif item is not None:
-            items.append(item)
-    return ParseResult("text", items, skipped)
+        items.extend(parsed)
+    return ParseResult("text", items, skipped, row_count=len(data_lines))
 
 
 # --- CSV / JSON template ----------------------------------------------------
@@ -769,7 +827,7 @@ def parse_csv(content: str) -> ParseResult:
                 complete_text=value(row, "mark_records_complete"),
             )
         )
-    return ParseResult("csv", items, _empty_skipped())
+    return ParseResult("csv", items, _empty_skipped(), row_count=len(rows) - 1)
 
 
 def _first_value(mapping: Mapping[str, Any], names: Sequence[str]) -> Any:
@@ -779,7 +837,9 @@ def _first_value(mapping: Mapping[str, Any], names: Sequence[str]) -> Any:
     return None
 
 
-def _transaction_from_mapping(mapping: Mapping[str, Any], row_index: int) -> tuple[ParsedItem | None, str | None]:
+def _transaction_from_mapping(
+    mapping: Mapping[str, Any], row_index: int
+) -> tuple[list[ParsedItem], str | None]:
     items_value = _first_value(mapping, ("items", "item", "game_name", "物品", "项目"))
     if isinstance(items_value, (list, tuple)):
         item_names = [_as_text(value) for value in items_value]
@@ -787,7 +847,7 @@ def _transaction_from_mapping(mapping: Mapping[str, Any], row_index: int) -> tup
     else:
         items_text = _as_text(items_value)
         item_names = [items_text] if items_text else []
-    return _transaction_item(
+    return _transaction_items(
         row_index=row_index,
         date_text=_as_text(_first_value(mapping, ("date", "purchase_date", "日期"))),
         items_text=items_text,
@@ -822,11 +882,10 @@ def parse_json(content: str) -> ParseResult:
         keys = {_normalise_header(str(key)) for key in row}
         is_transaction = bool(keys & _TRANSACTION_MARKERS) and "paid_amount" not in keys
         if is_transaction or not (keys & _TEMPLATE_MARKERS):
-            item, reason = _transaction_from_mapping(row, row_index)
+            parsed, reason = _transaction_from_mapping(row, row_index)
             if reason is not None:
                 skipped[reason] += 1
-            elif item is not None:
-                items.append(item)
+            items.extend(parsed)
             continue
 
         fields = _canonical_fields(row)
@@ -844,8 +903,7 @@ def parse_json(content: str) -> ParseResult:
                 complete_text=fields.get("mark_records_complete", ""),
             )
         )
-    return ParseResult("json", items, skipped)
-    return ParseResult("json", items, skipped)
+    return ParseResult("json", items, skipped, row_count=len(rows))
 
 
 # --- format detection and dispatch -----------------------------------------
@@ -1084,6 +1142,8 @@ class PreviewItem:
             "is_duplicate": self.is_duplicate,
             "duplicate_source": self.duplicate_source,
             "is_bundle_hint": self.item.is_bundle_hint,
+            "order_title": self.item.order_title,
+            "order_index": self.item.order_index,
             "selected": self.selected,
             "warnings": list(self.item.warnings),
         }
@@ -1169,6 +1229,7 @@ def build_preview(
     )
     summary = {
         "total_parsed": len(parsed.items) + skipped_total,
+        "source_rows": parsed.row_count,
         "ready_count": selected_count,
         "duplicate_count": sum(1 for row in preview_items if row.is_duplicate),
         "unmatched_count": needs_binding,
