@@ -252,7 +252,11 @@ def _empty_skipped() -> dict[str, int]:
 
 
 def _join_text(parts: Sequence[str]) -> str:
-    return " ".join(part.strip() for part in parts if part and part.strip())
+    return " ".join(
+        collapsed
+        for part in parts
+        if part and (collapsed := " ".join(part.split()))
+    )
 
 
 # --- Steam history HTML -----------------------------------------------------
@@ -262,9 +266,11 @@ class _SteamHistoryHTMLParser(HTMLParser):
     """Collect the visible text of each ``tr.wallet_table_row`` cell.
 
     Only the four columns the importer needs are kept:
-    ``wht_date``, ``wht_items``, ``wht_type`` and ``wht_total``. Item links
-    inside ``wht_items`` are captured individually so that a bundle row can
-    be flagged without splitting the total.
+    ``wht_date``, ``wht_items``, ``wht_type`` and ``wht_total``. Products in
+    ``wht_items`` are read both from ``<a>`` links and from plain ``<div>``
+    blocks, because the live page lists one product per div with no link
+    around it. A refund is a separate row whose type reads 退款/Refund; the
+    struck-through original purchase keeps its paid record.
     """
 
     _CELLS = ("wht_date", "wht_items", "wht_type", "wht_total")
@@ -277,16 +283,25 @@ class _SteamHistoryHTMLParser(HTMLParser):
         self._chunks: list[str] = []
         self._link_chunks: list[str] | None = None
         self._links: list[str] = []
+        # The live Steam page lists one product per <div> in wht_items and
+        # does not wrap them in links, so div text is collected as well.
+        self._block_names: list[str] = []
+        self._block_chunks: list[str] | None = None
+        self._skip_block = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         classes = set((dict(attrs).get("class") or "").split())
         if tag == "tr" and "wallet_table_row" in classes:
             self._row = dict.fromkeys(("date", "items", "type", "total"), "")
             self._row["links"] = []
+            self._row["names"] = []
             self._cell = None
             self._chunks = []
             self._links = []
             self._link_chunks = None
+            self._block_names = []
+            self._block_chunks = None
+            self._skip_block = False
         elif self._row is not None and tag == "td":
             self._cell = next(
                 (name.removeprefix("wht_") for name in self._CELLS if name in classes),
@@ -296,6 +311,17 @@ class _SteamHistoryHTMLParser(HTMLParser):
             self._link_chunks = None
         elif self._row is not None and tag == "a" and self._cell == "items":
             self._link_chunks = []
+        elif self._row is not None and tag == "div" and self._cell == "items":
+            if "wth_item_refunded" in classes:
+                # "退款" next to a title is a state label, not a product name.
+                self._skip_block = True
+                self._block_chunks = None
+            elif "wth_payment" in classes:
+                # Payment breakdown (e.g. "惊世奇珍") is not a product.
+                self._skip_block = True
+                self._block_chunks = None
+            else:
+                self._block_chunks = []
 
     def handle_data(self, data: str) -> None:
         if self._row is None or self._cell is None or not data.strip():
@@ -303,6 +329,8 @@ class _SteamHistoryHTMLParser(HTMLParser):
         self._chunks.append(data.strip())
         if self._link_chunks is not None:
             self._link_chunks.append(data.strip())
+        if self._block_chunks is not None and not self._skip_block:
+            self._block_chunks.append(data.strip())
 
     def handle_endtag(self, tag: str) -> None:
         if self._row is None:
@@ -312,14 +340,24 @@ class _SteamHistoryHTMLParser(HTMLParser):
             if name:
                 self._links.append(name)
             self._link_chunks = None
+        elif tag == "div" and self._cell == "items" and self._skip_block:
+            self._skip_block = False
+        elif tag == "div" and self._cell == "items" and self._block_chunks is not None:
+            name = _join_text(self._block_chunks)
+            if name and name not in self._block_names:
+                self._block_names.append(name)
+            self._block_chunks = None
         elif tag == "td" and self._cell is not None:
             if self._cell == "items":
                 self._row["links"] = list(self._links)
+                self._row["names"] = list(self._block_names)
             self._row[self._cell] = _join_text(self._chunks)
             self._cell = None
             self._chunks = []
             self._link_chunks = None
             self._links = []
+            self._block_names = []
+            self._block_chunks = None
         elif tag == "tr":
             self.rows.append(self._row)
             self._row = None
@@ -332,9 +370,14 @@ _WALLET_MARKERS = (
     "向 steam 钱包充值",
     "充值钱包资金",
     "钱包充值",
+    "钱包资金",
 )
 _MARKET_MARKERS = ("steam community market", "community market", "社区市场")
 _GIFT_RE = re.compile(r"gift|礼物|赠礼", re.IGNORECASE)
+# Text inside wht_items that labels a state rather than naming a product.
+_NON_PRODUCT_RE = re.compile(
+    r"^\s*(退款|已退款|refund(ed)?|已购买\s*[¥￥$]|wallet|钱包)", re.IGNORECASE
+)
 _DLC_RE = re.compile(
     r"dlc|season pass|soundtrack|expansion|add-?on|原声|资料片|追加内容", re.IGNORECASE
 )
@@ -367,6 +410,20 @@ def _quantise(amount: Decimal) -> Decimal:
     return amount.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+def _split_amounts(total: Decimal | None, count: int) -> list[Decimal | None]:
+    """Split one order total into equal, cent-accurate per-product amounts.
+
+    The remainder goes to the last item so the parts always add up to the
+    order total; the user can still adjust each amount in the preview.
+    """
+    if total is None or count <= 0:
+        return [None] * count
+    share = _quantise(total / count)
+    amounts = [share] * (count - 1)
+    amounts.append(_quantise(total - share * (count - 1)))
+    return amounts
+
+
 def _transaction_items(
     *,
     row_index: int,
@@ -394,8 +451,8 @@ def _transaction_items(
     names: list[str] = []
     for name in item_names:
         cleaned = name.strip()
-        # Repeat links in one row are the same product, not two purchases.
-        if cleaned and cleaned not in names:
+        # Repeat blocks in one row are the same product, not two purchases.
+        if cleaned and cleaned not in names and not _NON_PRODUCT_RE.search(cleaned):
             names.append(cleaned)
     if not names and items_text.strip():
         names = [items_text.strip()]
@@ -448,12 +505,14 @@ def _transaction_items(
             f"{notes} · order: {full_order_title}" if notes
             else f"order: {full_order_title}"
         )
-    per_item_amount = total_amount if not split else None
+    amounts = _split_amounts(total_amount, len(names)) if split else [total_amount]
     items: list[ParsedItem] = []
     for position, name in enumerate(names):
         warnings: list[str] = []
         if split:
             warnings.append("order_split")
+            if total_amount is not None:
+                warnings.append("amount_allocated")
         if money is None:
             warnings.append("amount_unreadable" if amount_unreadable else "amount_missing")
         else:
@@ -478,7 +537,7 @@ def _transaction_items(
                 raw_title=name,
                 item_names=[name],
                 purchase_date=parsed_date,
-                paid_amount=per_item_amount,
+                paid_amount=amounts[position],
                 currency=currency,
                 raw_amount_text=total_text,
                 requires_cny_conversion=requires_conversion,
@@ -508,7 +567,7 @@ def parse_steam_html(content: str) -> ParseResult:
             row_index=row_index,
             date_text=str(row["date"]),
             items_text=str(row["items"]),
-            item_names=list(row["links"]),
+            item_names=list(row.get("names") or row["links"]),
             type_text=str(row["type"]),
             total_text=str(row["total"]),
         )

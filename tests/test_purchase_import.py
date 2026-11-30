@@ -136,10 +136,13 @@ def test_english_history_parses_and_filters_non_games():
     assert bundle.item_names == ["Orange Box Pack"]
     assert bundle.is_bundle_hint is True
     assert bundle.purchase_type == "base"
-    assert bundle.paid_amount is None, "a split order total must not be allocated"
+    # Two games share ¥100.00 equally; the parts always sum to the order total.
+    assert bundle.paid_amount == Decimal("50.00")
     assert bundle.order_title == "Orange Box Pack / Portal 2"
     assert "order_split" in bundle.warnings
+    assert "amount_allocated" in bundle.warnings
     portal = result.items[7]
+    assert portal.paid_amount == Decimal("50.00")
     assert portal.order_index == 1
     assert portal.order_title == "Orange Box Pack / Portal 2"
     assert portal.raw_amount_text == "¥ 100.00"
@@ -218,16 +221,24 @@ def test_bundle_owner_is_the_base_game_even_when_listed_last():
     assert result.items[0].purchase_type == "bundle"
 
 
-def test_order_with_two_full_games_splits_and_leaves_amount_empty():
+def test_order_with_two_full_games_splits_the_total_equally():
     result = svc.parse_steam_html(_read("steam_history_bundles.html"))
     hollow, silksong = result.items[2], result.items[3]
     assert (hollow.raw_title, silksong.raw_title) == ("Hollow Knight", "Hollow Knight: Silksong")
     assert hollow.purchase_type == "base" and silksong.purchase_type == "base"
-    assert hollow.paid_amount is None and silksong.paid_amount is None
+    assert hollow.paid_amount == silksong.paid_amount == Decimal("45.00")
+    assert hollow.paid_amount + silksong.paid_amount == Decimal("90.00")
     assert hollow.raw_amount_text == silksong.raw_amount_text == "¥ 90.00"
     assert hollow.order_index == 0 and silksong.order_index == 1
     assert hollow.order_title == silksong.order_title == "Hollow Knight / Hollow Knight: Silksong"
     assert "order_split" in hollow.warnings and "order_split" in silksong.warnings
+
+
+def test_split_total_remainder_goes_to_last_item():
+    amounts = svc._split_amounts(Decimal("85.70"), 6)
+    assert amounts == [Decimal("14.28")] * 5 + [Decimal("14.30")]
+    assert sum(amounts) == Decimal("85.70")
+    assert svc._split_amounts(None, 3) == [None, None, None]
 
 
 def test_repeated_links_in_one_row_are_one_product():
@@ -244,6 +255,50 @@ def test_repeated_links_in_one_row_are_one_product():
     assert len(result.items) == 1
     assert result.items[0].paid_amount == Decimal("46.00")
     assert result.items[0].purchase_type == "base"
+
+
+# --- live Steam history layout (products in plain divs, no links) ----------
+
+
+def test_live_layout_splits_products_listed_as_divs():
+    result = svc.parse_steam_html(_read("steam_history_live_layout.html"))
+    assert result.row_count == 5
+    order = [
+        item.raw_title for item in result.items
+        if item.order_title and "Hollow Knight" in item.order_title
+    ]
+    assert order == [
+        "Hollow Knight", "挺进地牢", "Undertale", "Brotato",
+        "Titanfall® 2: Ultimate Edition",
+    ]
+    for item in result.items:
+        if item.row_index == 2:
+            assert item.paid_amount == Decimal("13.48")
+            assert item.raw_amount_text == "¥ 67.40"
+    assert result.skipped_reasons["wallet_funding"] == 1
+
+
+def test_live_layout_in_game_purchase_excludes_payment_note():
+    result = svc.parse_steam_html(_read("steam_history_live_layout.html"))
+    dota = result.items[0]
+    assert dota.raw_title == "Dota 2", "an in-game item payment note is not a product"
+    assert dota.paid_amount == Decimal("35.00")
+
+
+def test_live_layout_refund_event_and_original_purchase():
+    result = svc.parse_steam_html(_read("steam_history_live_layout.html"))
+    monster = [item for item in result.items if item.raw_title == "Monster Hunter: World"]
+    statuses = sorted(item.status for item in monster)
+    # The refund row is a separate transaction; the struck-through original
+    # purchase stays a paid record so net spend remains auditable.
+    assert statuses == ["paid", "refunded"]
+    assert all(item.paid_amount == Decimal("48.84") for item in monster)
+
+
+def test_live_layout_notes_have_no_tab_separators():
+    result = svc.parse_steam_html(_read("steam_history_live_layout.html"))
+    for item in result.items:
+        assert "\t" not in (item.notes or ""), item.notes
 
 
 # --- pasted text ------------------------------------------------------------
@@ -576,11 +631,10 @@ def test_preview_splits_order_and_binds_one_game_per_row():
         if row["order_title"] == "Hollow Knight / Hollow Knight: Silksong"
     ]
     assert [row["raw_title"] for row in order_rows] == ["Hollow Knight", "Hollow Knight: Silksong"]
-    # A split order's total is not allocated, so neither row is importable
-    # until the user enters what each game actually cost.
+    # Each row of a multi-game order is pre-filled with its equal share of
+    # the order total, so it is importable unless it is flagged as a duplicate.
     assert [row["matched_game_id"] for row in order_rows] == [4, 5]
-    assert all(row["paid_amount"] is None for row in order_rows)
-    assert all(row["selected"] is False for row in order_rows)
+    assert [row["paid_amount"] for row in order_rows] == ["45.00", "45.00"]
     assert all("order_split" in row["warnings"] for row in order_rows)
 
 
@@ -593,7 +647,7 @@ def test_preview_split_rows_may_bind_the_same_game():
     # The parser never guesses which game a product name belongs to; a name
     # that does not match stays unbound for the user to resolve.
     assert silksong["match_status"] == "unmatched"
-    assert silksong["paid_amount"] is None
+    assert silksong["paid_amount"] == "45.00"
     assert silksong["selected"] is False
 
 

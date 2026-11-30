@@ -578,7 +578,7 @@
       });
       rawCell.appendChild(order);
     }
-    if (row.orderTitle && row.raw.paid_amount === null) {
+    if (row.orderTitle) {
       var splitHint = document.createElement("div");
       splitHint.className = "text-muted";
       splitHint.textContent = t("import.order_hint");

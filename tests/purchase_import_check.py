@@ -109,8 +109,12 @@ def main() -> int:
         if item["order_title"] == "Hollow Knight / Hollow Knight: Silksong"
     ]
     assert len(split_rows) == 2
-    assert all(row["paid_amount"] is None for row in split_rows)
-    assert all(row["selected"] is False for row in split_rows)
+    assert [row["paid_amount"] for row in split_rows] == ["45.00", "45.00"]
+    assert sum(purchase_service.Decimal(row["paid_amount"]) for row in split_rows) == purchase_service.Decimal("90.00")
+    # Library only knows "Hollow Knight"; the second product stays unbound but
+    # keeps its allocated share for the user to review.
+    assert split_rows[0]["selected"] is True
+    assert all(row["match_status"] == "matched" or not row["selected"] for row in split_rows)
     print("split rows ->", [(i["raw_title"], i["paid_amount"]) for i in split_rows])
 
     print("\n=== commit (single transaction) ===")
