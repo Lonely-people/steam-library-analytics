@@ -379,6 +379,8 @@
             status: item.status,
             notes: item.notes || "",
             markComplete: Boolean(item.mark_records_complete),
+            orderTitle: item.order_title || null,
+            orderIndex: item.order_index || 0,
             duplicate: false,
             duplicateSource: null
           };
@@ -558,7 +560,29 @@
       rawCell.appendChild(document.createElement("br"));
     }
     if (row.raw.is_bundle_hint) {
-      rawCell.appendChild(badge(t("import.bundle_badge"), "text-bg-secondary"));
+      if (row.raw.purchase_type === "bundle") {
+        rawCell.appendChild(badge(t("import.bundle_badge"), "text-bg-secondary"));
+      } else {
+        rawCell.appendChild(badge(t("import.order_split_badge"), "text-bg-secondary"));
+        rawCell.appendChild(document.createTextNode(
+          " · " + t("import.order_row", { n: row.orderIndex + 1 }) + " "
+        ));
+      }
+    }
+    if (row.orderTitle || row.raw.purchase_type === "bundle") {
+      var order = document.createElement("div");
+      order.className = "text-muted";
+      order.textContent = t("import.order_total", {
+        total: row.raw.raw_amount_text || "—",
+        items: row.orderTitle || row.raw.notes || ""
+      });
+      rawCell.appendChild(order);
+    }
+    if (row.orderTitle && row.raw.paid_amount === null) {
+      var splitHint = document.createElement("div");
+      splitHint.className = "text-muted";
+      splitHint.textContent = t("import.order_hint");
+      rawCell.appendChild(splitHint);
     }
     (row.raw.warnings || []).forEach(function (warning) {
       if (warning === "dlc_suspected") {
@@ -724,6 +748,10 @@
         market: skipped.community_market || 0
       })
     ];
+    if (summary.source_rows && summary.source_rows !== summary.total_parsed) {
+      // Multi-game orders produce more import rows than source lines.
+      parts.push(t("import.summary_rows", { n: summary.source_rows }));
+    }
     qs("import-summary").textContent = parts.join(" · ");
   }
 
