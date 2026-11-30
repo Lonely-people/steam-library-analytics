@@ -514,9 +514,9 @@ steam-library/
 - [x] S6 已由用户审查通过
 - [x] S7 已由用户审查通过
 - [x] S8 已由用户审查通过
-- [ ] S9（v1.1 扩展，尚未开始）
+- [x] S9（v1.1 扩展）已由用户审查通过，fast-forward 合并入 `main`（`4ca61ed`、`80ecc7c`、`19c1ae9`）
 
-> S9 属于 v1.0 课程交付之后的增量功能，新增独立 `feature/purchase-import` 分支；在 `PLAN.md` 中仅登记路线与验收标准，不影响 S0–S8 的 v1.0 交付状态。
+> S9 属于 v1.0 课程交付之后的增量功能，在独立 `feature/purchase-import` 分支上完成三个原子任务后合并；不影响 S0–S8 的 v1.0 交付状态。实现与验收记录见下方 §9.1。
 
 ### 9.1 S9 购买记录批量导入（v1.1）任务拆分
 
@@ -531,6 +531,8 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 **关键约束（来自设计稿，须在实现中遵守）**：不索取 Steam 密码、不代理登录态、不抓取需登录页面、不以商店现价推算历史成交价；不改动 `steam.purchases` 等 6 张表结构；仅用 Python 标准库解析；最终导入使用单事务且具备去重幂等；所有新增前端文案中英双语齐备。
 
 完整设计细节见本地 `docs/purchase-import-plan.md`（`docs/` 已在 `.gitignore` 中，不纳入仓库）。
+
+**完成状态**：S9-1、S9-2、S9-3 均已完成并分别提交，功能级验证通过（`uv run pytest` 144 passed、`uv run ruff check .` 通过、两个实库校验脚本通过、Headless Chrome 端到端 14 项通过），已 fast-forward 合并入 `main`。
 
 ### 阶段交付统一模板
 
