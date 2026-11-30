@@ -4,7 +4,11 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h1 class="h3 mb-0" data-i18n="purchases.title"></h1>
-    <button id="add-purchase" type="button" class="btn btn-primary" data-i18n="purchases.add"></button>
+    <div class="d-flex gap-2">
+        <button id="import-purchases" type="button" class="btn btn-outline-primary"
+                data-i18n="import.open"></button>
+        <button id="add-purchase" type="button" class="btn btn-primary" data-i18n="purchases.add"></button>
+    </div>
 </div>
 
 <div class="alert alert-secondary small" data-i18n="purchases.hint_unknown"></div>
@@ -91,6 +95,100 @@
                         data-i18n="btn.cancel"></button>
                 <button id="purchase-save" type="button" class="btn btn-primary"
                         data-i18n="btn.save"></button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="import-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 class="modal-title h5" data-i18n="import.title"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="import-error" class="alert alert-danger d-none"></div>
+
+                <h3 class="h6" data-i18n="import.step_source"></h3>
+                <p class="text-muted small mb-2" data-i18n="import.template_hint"></p>
+                <div class="d-flex flex-wrap gap-2 mb-2">
+                    <a class="btn btn-sm btn-outline-secondary" id="import-csv"
+                       href="/api/purchases/import/template?format=csv"
+                       data-i18n="import.download_csv"></a>
+                    <a class="btn btn-sm btn-outline-secondary" id="import-json"
+                       href="/api/purchases/import/template?format=json"
+                       data-i18n="import.download_json"></a>
+                </div>
+                <p class="small mb-1" data-i18n="import.steam_guide"></p>
+                <p class="text-muted small" data-i18n="import.steam_note"></p>
+
+                <div class="row g-2 align-items-end mb-3">
+                    <div class="col-12 col-md-7">
+                        <label class="form-label" for="import-file" data-i18n="import.file"></label>
+                        <input id="import-file" type="file" class="form-control"
+                               accept=".html,.htm,.csv,.json,.txt">
+                    </div>
+                    <div class="col-12 col-md-5">
+                        <label class="form-label" for="import-hint" data-i18n="import.hint_label"></label>
+                        <select id="import-hint" class="form-select">
+                            <option value="auto" data-i18n="import.hint_auto"></option>
+                            <option value="steam_html" data-i18n="import.hint_html"></option>
+                            <option value="csv" data-i18n="import.hint_csv"></option>
+                            <option value="json" data-i18n="import.hint_json"></option>
+                            <option value="text" data-i18n="import.hint_text"></option>
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="import-paste" data-i18n="import.paste"></label>
+                    <textarea id="import-paste" class="form-control" rows="3"
+                              data-i18n-placeholder="import.paste_placeholder"></textarea>
+                </div>
+                <button id="import-parse" type="button" class="btn btn-primary"
+                        data-i18n="import.parse"></button>
+
+                <hr>
+
+                <div id="import-preview" class="d-none">
+                    <h3 class="h6" data-i18n="import.step_preview"></h3>
+                    <div id="import-summary" class="alert alert-secondary small mb-2"></div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                        <button id="import-select-all" type="button"
+                                class="btn btn-sm btn-outline-secondary"
+                                data-i18n="import.select_all"></button>
+                        <button id="import-select-none" type="button"
+                                class="btn btn-sm btn-outline-secondary"
+                                data-i18n="import.select_none"></button>
+                        <div class="form-check ms-2">
+                            <input id="import-mark-all" class="form-check-input" type="checkbox">
+                            <label class="form-check-label small" for="import-mark-all"
+                                   data-i18n="import.mark_all"></label>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle">
+                            <thead class="table-light">
+                            <tr>
+                                <th data-i18n="import.col_select"></th>
+                                <th data-i18n="import.col_raw"></th>
+                                <th data-i18n="import.col_game"></th>
+                                <th data-i18n="import.col_date"></th>
+                                <th data-i18n="import.col_amount"></th>
+                                <th data-i18n="import.col_type"></th>
+                                <th data-i18n="import.col_status"></th>
+                                <th data-i18n="import.col_complete"></th>
+                            </tr>
+                            </thead>
+                            <tbody id="import-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal"
+                        data-i18n="btn.cancel"></button>
+                <button id="import-submit" type="button" class="btn btn-primary d-none"
+                        data-i18n="import.submit"></button>
             </div>
         </div>
     </div>

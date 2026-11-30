@@ -2,7 +2,9 @@
 (function () {
   "use strict";
 
-  var state = { games: [], editingId: null, filterGame: null };
+  var state = { games: [], editingId: null, filterGame: null, preview: null };
+
+  var PAGE_SIZE = 200;
 
   function t(key, vars) {
     return window.i18n.t(key, vars);
@@ -43,8 +45,21 @@
   }
 
   function loadGames() {
-    return request("/api/games?limit=200").then(function (body) {
-      state.games = body.items;
+    // The API caps a page at 200, so walk pages until every game is loaded;
+    // otherwise libraries over 200 games lose entries in the dropdowns.
+    var collected = [];
+    function fetchPage(offset) {
+      return request("/api/games?limit=" + PAGE_SIZE + "&offset=" + offset)
+        .then(function (body) {
+          collected = collected.concat(body.items);
+          if (body.items.length === PAGE_SIZE && collected.length < body.total) {
+            return fetchPage(offset + PAGE_SIZE);
+          }
+          return collected;
+        });
+    }
+    return fetchPage(0).then(function (games) {
+      state.games = games;
       var options = state.games.map(function (game) {
         var option = document.createElement("option");
         option.value = String(game.game_id);
@@ -287,6 +302,498 @@
       });
   }
 
+  // --- import wizard -------------------------------------------------------
+
+  function importModal() {
+    return bootstrap.Modal.getOrCreateInstance(qs("import-modal"));
+  }
+
+  function showImportError(message) {
+    var box = qs("import-error");
+    box.textContent = message;
+    box.classList.toggle("d-none", !message);
+  }
+
+  function resetImport() {
+    state.preview = null;
+    qs("import-preview").classList.add("d-none");
+    qs("import-submit").classList.add("d-none");
+    qs("import-table-body").innerHTML = "";
+    qs("import-summary").textContent = "";
+    qs("import-mark-all").checked = false;
+    qs("import-file").value = "";
+    qs("import-paste").value = "";
+    showImportError("");
+  }
+
+  function openImport() {
+    resetImport();
+    importModal().show();
+  }
+
+  function collectSource() {
+    var fileInput = qs("import-file");
+    var hint = qs("import-hint").value || "auto";
+    if (fileInput.files && fileInput.files.length) {
+      var form = new FormData();
+      form.append("file", fileInput.files[0]);
+      form.append("source_hint", hint);
+      return Promise.resolve({ form: form });
+    }
+    var content = qs("import-paste").value;
+    if (!content.trim()) {
+      return Promise.reject(new Error(t("import.need_selection")));
+    }
+    return Promise.resolve({ json: { content: content, source_hint: hint } });
+  }
+
+  function parseImport() {
+    var button = qs("import-parse");
+    var label = button.textContent;
+    showImportError("");
+    button.disabled = true;
+    button.textContent = t("import.parsing");
+    collectSource()
+      .then(function (source) {
+        var options = source.form
+          ? { method: "POST", body: source.form }
+          : {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(source.json)
+          };
+        return request("/api/purchases/import/preview", options);
+      })
+      .then(function (body) {
+        state.preview = body;
+        state.rows = body.items.map(function (item) {
+          return {
+            raw: item,
+            // The server decides the initial default: ready rows are checked,
+            // duplicates and unbound/foreign rows are left for review.
+            selected: Boolean(item.selected),
+            gameId: item.matched_game_id,
+            amount: item.paid_amount,
+            date: item.purchase_date || "",
+            type: item.purchase_type,
+            status: item.status,
+            notes: item.notes || "",
+            markComplete: Boolean(item.mark_records_complete),
+            duplicate: false,
+            duplicateSource: null
+          };
+        });
+        recalcDuplicates();
+        renderImport();
+        qs("import-preview").classList.remove("d-none");
+        qs("import-submit").classList.remove("d-none");
+      })
+      .catch(function (err) {
+        showImportError(err.message);
+      })
+      .then(function () {
+        button.disabled = false;
+        button.textContent = t("import.parse") || label;
+      });
+  }
+
+  function fingerprint(row) {
+    // A foreign-currency row arrives with paid_amount = null, and
+    // Number(null) is 0, which would wrongly look importable. Reject
+    // empty/nullish values explicitly before converting.
+    if (row.amount === null || row.amount === undefined || row.amount === "") {
+      return null;
+    }
+    var amount = Number(row.amount);
+    if (row.gameId === null || row.gameId === undefined ||
+        isNaN(amount) || amount < 0) {
+      return null;
+    }
+    return [
+      Number(row.gameId),
+      row.date || null,
+      amount.toFixed(2),
+      row.type,
+      row.status
+    ].join("|");
+  }
+
+  function recalcDuplicates() {
+    if (!state.preview) {
+      return;
+    }
+    var existing = {};
+    (state.preview.existing_fingerprints || []).forEach(function (row) {
+      existing[row.join("|")] = true;
+    });
+    var seen = {};
+    state.rows.forEach(function (row) {
+      var wasDuplicate = row.duplicate;
+      row.duplicate = false;
+      row.duplicateSource = null;
+      var key = fingerprint(row);
+      if (key === null) {
+        return;
+      }
+      if (existing[key]) {
+        row.duplicate = true;
+        row.duplicateSource = "database";
+        return;
+      }
+      if (seen[key]) {
+        row.duplicate = true;
+        row.duplicateSource = "batch";
+        return;
+      }
+      seen[key] = true;
+      if (wasDuplicate) {
+        // Editing a row so it no longer matches frees it from the earlier
+        // duplicate warning, but it stays unselected until reviewed.
+        row.selected = false;
+      }
+    });
+    state.rows.forEach(function (row) {
+      if (row.duplicate && !row.wasDuplicate) {
+        // A row that just became a duplicate must not stay silently checked;
+        // the user can re-check it after reviewing.
+        row.selected = false;
+      }
+      row.wasDuplicate = row.duplicate;
+    });
+  }
+
+  function eligible(row) {
+    return row.gameId !== null && row.gameId !== undefined && fingerprint(row) !== null;
+  }
+
+  function recalcSelection() {
+    // A row that is not importable cannot stay checked.
+    state.rows.forEach(function (row) {
+      if (!eligible(row)) {
+        row.selected = false;
+      }
+    });
+  }
+
+  function refreshDisabled() {
+    var boxes = document.querySelectorAll("#import-table-body tr");
+    for (var i = 0; i < boxes.length && i < state.rows.length; i += 1) {
+      var box = boxes[i].querySelector("input[type=checkbox]");
+      if (box) {
+        box.disabled = !eligible(state.rows[i]);
+      }
+    }
+  }
+
+  function renderImport() {
+    if (!state.preview) {
+      return;
+    }
+    recalcDuplicates();
+    recalcSelection();
+    renderSummary();
+
+    var tbody = qs("import-table-body");
+    tbody.innerHTML = "";
+    state.rows.forEach(function (row) {
+      tbody.appendChild(renderImportRow(row));
+    });
+    updateSubmit();
+  }
+
+  function badge(text, className) {
+    var span = document.createElement("span");
+    span.className = "badge " + className + " me-1";
+    span.textContent = text;
+    return span;
+  }
+
+  function renderImportRow(row) {
+    var tr = document.createElement("tr");
+    if (row.duplicate) {
+      tr.classList.add("table-warning");
+    }
+
+    var checkCell = document.createElement("td");
+    var checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "form-check-input";
+    checkbox.checked = row.selected;
+    checkbox.disabled = !eligible(row);
+    checkbox.addEventListener("change", function () {
+      row.selected = checkbox.checked;
+      renderSummary();
+      updateSubmit();
+    });
+    checkCell.appendChild(checkbox);
+    tr.appendChild(checkCell);
+
+    var rawCell = document.createElement("td");
+    rawCell.className = "small";
+    var title = document.createElement("div");
+    title.className = "fw-semibold";
+    title.textContent = row.raw.raw_title || "—";
+    rawCell.appendChild(title);
+    if (row.duplicate) {
+      rawCell.appendChild(badge(
+        t("import.duplicate_badge"),
+        "text-bg-warning"
+      ));
+      rawCell.appendChild(document.createTextNode(
+        t("import.duplicate_" + row.duplicateSource)
+      ));
+      rawCell.appendChild(document.createElement("br"));
+    }
+    if (row.raw.requires_cny_conversion) {
+      rawCell.appendChild(badge(
+        t("import.foreign_badge", { currency: row.raw.currency }),
+        "text-bg-info"
+      ));
+      rawCell.appendChild(document.createTextNode(row.raw.raw_amount_text || ""));
+      rawCell.appendChild(document.createElement("br"));
+      var hint = document.createElement("span");
+      hint.className = "text-muted";
+      hint.textContent = t("import.convert_hint");
+      rawCell.appendChild(hint);
+      rawCell.appendChild(document.createElement("br"));
+    }
+    if (row.raw.is_bundle_hint) {
+      rawCell.appendChild(badge(t("import.bundle_badge"), "text-bg-secondary"));
+    }
+    (row.raw.warnings || []).forEach(function (warning) {
+      if (warning === "dlc_suspected") {
+        rawCell.appendChild(badge(t("import.warn_dlc"), "text-bg-light"));
+      } else if (warning === "amount_rounded") {
+        rawCell.appendChild(badge(t("import.warn_rounded"), "text-bg-light"));
+      } else if (warning === "unrecognised_date") {
+        rawCell.appendChild(badge(t("import.warn_date"), "text-bg-light"));
+      } else if (warning === "amount_unreadable") {
+        rawCell.appendChild(badge(t("import.warn_unreadable"), "text-bg-light"));
+      }
+    });
+    var notes = document.createElement("input");
+    notes.type = "text";
+    notes.className = "form-control form-control-sm mt-1";
+    notes.placeholder = t("import.notes");
+    notes.value = row.notes;
+    notes.maxLength = 500;
+    notes.addEventListener("input", function () { row.notes = notes.value; });
+    rawCell.appendChild(notes);
+    tr.appendChild(rawCell);
+
+    var gameCell = document.createElement("td");
+    var select = document.createElement("select");
+    select.className = "form-select form-select-sm";
+    var skip = document.createElement("option");
+    skip.value = "";
+    skip.textContent = t("import.skip_row");
+    select.appendChild(skip);
+    (state.preview.games || []).forEach(function (game) {
+      var option = document.createElement("option");
+      option.value = String(game.game_id);
+      option.textContent = game.game_name;
+      select.appendChild(option);
+    });
+    select.value = row.gameId === null || row.gameId === undefined
+      ? "" : String(row.gameId);
+    select.addEventListener("change", function () {
+      row.gameId = select.value ? parseInt(select.value, 10) : null;
+      recalcDuplicates();
+      recalcSelection();
+      renderImport();
+    });
+    gameCell.appendChild(select);
+    if (row.raw.match_status === "unmatched" && !row.gameId) {
+      gameCell.appendChild(badge(t("import.unmatched"), "text-bg-danger"));
+    } else if (row.raw.match_status === "ambiguous") {
+      gameCell.appendChild(badge(t("import.ambiguous"), "text-bg-warning"));
+    }
+    tr.appendChild(gameCell);
+
+    var dateCell = document.createElement("td");
+    var date = document.createElement("input");
+    date.type = "date";
+    date.className = "form-control form-control-sm";
+    date.value = row.date || "";
+    date.addEventListener("change", function () {
+      row.date = date.value;
+      recalcDuplicates();
+      renderImport();
+    });
+    dateCell.appendChild(date);
+    tr.appendChild(dateCell);
+
+    var amountCell = document.createElement("td");
+    var amount = document.createElement("input");
+    amount.type = "number";
+    amount.min = "0";
+    amount.step = "0.01";
+    amount.className = "form-control form-control-sm";
+    amount.value = row.amount === null || row.amount === undefined ? "" : row.amount;
+    if (row.raw.requires_cny_conversion) {
+      amount.classList.add("border-info");
+    }
+    amount.addEventListener("input", function () {
+      var wasSelected = row.selected;
+      row.amount = amount.value;
+      recalcDuplicates();
+      recalcSelection();
+      if (!wasSelected && eligible(row) && !row.duplicate) {
+        // Filling in a missing CNY amount is the moment a blocked row
+        // becomes importable, so select it for the user to confirm.
+        row.selected = true;
+      }
+      refreshDisabled();
+      checkbox.checked = row.selected;
+      renderSummary();
+      updateSubmit();
+    });
+    amountCell.appendChild(amount);
+    tr.appendChild(amountCell);
+
+    var typeCell = document.createElement("td");
+    var type = document.createElement("select");
+    type.className = "form-select form-select-sm";
+    [["base", "ptype.base"], ["dlc", "ptype.dlc"]].forEach(function (pair) {
+      var option = document.createElement("option");
+      option.value = pair[0];
+      option.textContent = t(pair[1]);
+      type.appendChild(option);
+    });
+    type.value = row.type;
+    type.addEventListener("change", function () {
+      row.type = type.value;
+      recalcDuplicates();
+      renderImport();
+    });
+    typeCell.appendChild(type);
+    tr.appendChild(typeCell);
+
+    var statusCell = document.createElement("td");
+    var status = document.createElement("select");
+    status.className = "form-select form-select-sm";
+    [["paid", "pstatus.paid"], ["refunded", "pstatus.refunded"]].forEach(function (pair) {
+      var option = document.createElement("option");
+      option.value = pair[0];
+      option.textContent = t(pair[1]);
+      status.appendChild(option);
+    });
+    status.value = row.status;
+    status.addEventListener("change", function () {
+      row.status = status.value;
+      recalcDuplicates();
+      renderImport();
+    });
+    statusCell.appendChild(status);
+    tr.appendChild(statusCell);
+
+    var completeCell = document.createElement("td");
+    var complete = document.createElement("input");
+    complete.type = "checkbox";
+    complete.className = "form-check-input";
+    complete.checked = row.markComplete;
+    complete.addEventListener("change", function () {
+      row.markComplete = complete.checked;
+    });
+    completeCell.appendChild(complete);
+    tr.appendChild(completeCell);
+
+    return tr;
+  }
+
+  function renderSummary() {
+    var preview = state.preview;
+    if (!preview) {
+      return;
+    }
+    var summary = preview.summary;
+    var selected = state.rows.filter(function (row) { return row.selected; }).length;
+    var skipped = preview.skipped_reasons || {};
+    var parts = [
+      t("import.summary_total", { n: summary.total_parsed }),
+      t("import.summary_ready", { n: selected }),
+      t("import.summary_duplicate", { n: summary.duplicate_count }),
+      t("import.summary_unmatched", { n: summary.unmatched_count }),
+      t("import.summary_foreign", { n: summary.foreign_currency_count }),
+      t("import.summary_skipped", { n: summary.skipped_non_game_count }),
+      t("import.skipped_detail", {
+        wallet: skipped.wallet_funding || 0,
+        market: skipped.community_market || 0
+      })
+    ];
+    qs("import-summary").textContent = parts.join(" · ");
+  }
+
+  function updateSubmit() {
+    var button = qs("import-submit");
+    var selected = state.rows.filter(function (row) { return row.selected; }).length;
+    button.textContent = t("import.submit", { n: selected });
+    button.disabled = selected === 0;
+  }
+
+  function selectAll(value) {
+    state.rows.forEach(function (row) {
+      // Duplicates are review-only: "select all" must not silently re-check
+      // rows the parse flagged as suspicious.
+      row.selected = value && eligible(row) && !row.duplicate;
+    });
+    renderImport();
+  }
+
+  function toggleMarkAll() {
+    var value = qs("import-mark-all").checked;
+    state.rows.forEach(function (row) { row.markComplete = value; });
+    renderImport();
+  }
+
+  function submitImport() {
+    var chosen = state.rows.filter(function (row) { return row.selected; });
+    if (!chosen.length) {
+      showImportError(t("import.need_selection"));
+      return;
+    }
+    var items = [];
+    for (var i = 0; i < chosen.length; i += 1) {
+      var row = chosen[i];
+      if (row.gameId === null || row.gameId === undefined) {
+        showImportError(t("import.need_game"));
+        return;
+      }
+      if (fingerprint(row) === null) {
+        showImportError(t("import.need_amount"));
+        return;
+      }
+      items.push({
+        game_id: row.gameId,
+        purchase_date: row.date || null,
+        paid_amount: Number(row.amount).toFixed(2),
+        purchase_type: row.type,
+        status: row.status,
+        notes: row.notes.trim() || null,
+        mark_records_complete: Boolean(row.markComplete)
+      });
+    }
+
+    var button = qs("import-submit");
+    button.disabled = true;
+    button.textContent = t("import.submitting");
+    request("/api/purchases/import/commit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items: items })
+    })
+      .then(function (body) {
+        importModal().hide();
+        resetImport();
+        toast(t("import.done", { n: body.imported_count }), false);
+        refresh();
+      })
+      .catch(function (err) {
+        showImportError(err.message);
+        updateSubmit();
+      });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     qs("game-select").addEventListener("change", function () {
       state.filterGame = qs("game-select").value || null;
@@ -294,7 +801,18 @@
     });
     qs("add-purchase").addEventListener("click", function () { openEditor(null); });
     qs("purchase-save").addEventListener("click", save);
-    document.addEventListener("languagechange", refresh);
+    qs("import-purchases").addEventListener("click", openImport);
+    qs("import-parse").addEventListener("click", parseImport);
+    qs("import-submit").addEventListener("click", submitImport);
+    qs("import-select-all").addEventListener("click", function () { selectAll(true); });
+    qs("import-select-none").addEventListener("click", function () { selectAll(false); });
+    qs("import-mark-all").addEventListener("change", toggleMarkAll);
+    document.addEventListener("languagechange", function () {
+      refresh();
+      if (state.preview) {
+        renderImport();
+      }
+    });
     refresh();
   });
 })();
