@@ -365,6 +365,20 @@ def test_csv_foreign_currency_requires_conversion():
     assert item.currency == "USD"
 
 
+def test_csv_rows_default_to_records_complete():
+    # An omitted column or blank cell pre-checks completeness; the user can
+    # still clear it in the preview before committing.
+    content = "game_name,paid_amount\nHades,46.00\n"
+    assert svc.parse_csv(content).items[0].mark_records_complete is True
+    blank = "game_name,paid_amount,mark_records_complete\nHades,46.00,\n"
+    assert svc.parse_csv(blank).items[0].mark_records_complete is True
+
+
+def test_csv_explicit_false_keeps_records_incomplete():
+    content = "game_name,paid_amount,mark_records_complete\nHades,46.00,false\n"
+    assert svc.parse_csv(content).items[0].mark_records_complete is False
+
+
 @pytest.mark.parametrize(
     ("content", "message_part"),
     [
@@ -414,6 +428,17 @@ def test_json_template_rows_parse():
     assert result.items[0].steam_appid is None
     assert result.items[1].steam_appid == 1145360
     assert result.items[1].requires_cny_conversion is True
+
+
+def test_json_rows_default_to_records_complete():
+    payload = {"items": [{"game_name": "Hades", "paid_amount": "46.00"}]}
+    assert svc.parse_json(json.dumps(payload)).items[0].mark_records_complete is True
+    opted_out = {
+        "items": [
+            {"game_name": "Hades", "paid_amount": "46.00", "mark_records_complete": False}
+        ]
+    }
+    assert svc.parse_json(json.dumps(opted_out)).items[0].mark_records_complete is False
 
 
 def test_json_accepts_console_export_shape():

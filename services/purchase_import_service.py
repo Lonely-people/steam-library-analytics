@@ -232,7 +232,10 @@ class ParsedItem:
     purchase_type: str = "base"
     status: str = "paid"
     notes: str | None = None
-    mark_records_complete: bool = False
+    # Imported rows are treated as complete unless the file says otherwise.
+    # This is only a pre-checked default: the preview still lets the user
+    # clear it per row before committing.
+    mark_records_complete: bool = True
     is_bundle_hint: bool = False
     order_index: int = 0
     order_title: str | None = None
@@ -757,10 +760,12 @@ def _normalise_currency(text: str, row_index: int) -> str:
     return code
 
 
-def _parse_bool(text: str, row_index: int, field_name: str) -> bool:
+def _parse_bool(
+    text: str, row_index: int, field_name: str, *, default: bool = False
+) -> bool:
     value = text.strip().lower()
     if not value:
-        return False
+        return default
     if value in ("true", "1", "yes", "y", "是"):
         return True
     if value in ("false", "0", "no", "n", "否"):
@@ -818,7 +823,11 @@ def _template_item(
     status = (status_text.strip() or "paid").lower()
     if status not in PURCHASE_STATUSES:
         raise PurchaseImportFormatError(f"row {row_index}: status must be paid or refunded")
-    mark_complete = _parse_bool(complete_text, row_index, "mark_records_complete")
+    # An omitted CSV/JSON column or blank cell means "complete"; an explicit
+    # false still wins, so a file can opt specific rows out.
+    mark_complete = _parse_bool(
+        complete_text, row_index, "mark_records_complete", default=True
+    )
 
     warnings: list[str] = []
     paid_amount: Decimal | None

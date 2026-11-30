@@ -243,7 +243,10 @@
     qs("p-type").value = item ? item.purchase_type : "base";
     qs("p-status").value = item ? item.status : "paid";
     qs("p-notes").value = item && item.notes ? item.notes : "";
-    qs("p-records").checked = false;
+    // New records default to marking the game's purchase records complete;
+    // the user can clear it. Editing an existing record hides the option
+    // because completeness is a per-game setting, changed in the library.
+    qs("p-records").checked = true;
     qs("p-records").closest(".form-check").classList.toggle("d-none", Boolean(item));
     qs("purchase-error").classList.add("d-none");
     bootstrap.Modal.getOrCreateInstance(qs("purchase-modal")).show();
@@ -260,22 +263,17 @@
     };
     var isEdit = state.editingId !== null;
     var url = isEdit ? "/api/purchases/" + state.editingId : "/api/purchases";
+    if (!isEdit) {
+      // Sent with the insert so both writes share one transaction; the
+      // checkbox is hidden while editing, since completeness is per game.
+      payload.mark_records_complete = qs("p-records").checked;
+    }
 
     request(url, {
       method: isEdit ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     })
-      .then(function () {
-        if (!isEdit && qs("p-records").checked) {
-          return request("/api/games/" + payload.game_id, {
-            method: "PUT",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ purchase_records_complete: true })
-          });
-        }
-        return null;
-      })
       .then(function () {
         bootstrap.Modal.getOrCreateInstance(qs("purchase-modal")).hide();
         toast(t(isEdit ? "msg.purchase_updated" : "msg.purchase_created"), false);
@@ -320,7 +318,7 @@
     qs("import-submit").classList.add("d-none");
     qs("import-table-body").innerHTML = "";
     qs("import-summary").textContent = "";
-    qs("import-mark-all").checked = false;
+    qs("import-mark-all").checked = true;
     qs("import-file").value = "";
     qs("import-paste").value = "";
     showImportError("");

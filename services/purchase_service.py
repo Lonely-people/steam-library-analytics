@@ -227,6 +227,9 @@ def create_purchase(data: dict[str, Any]) -> Purchase:
     purchase_type = _clean_type(data.get("purchase_type"))
     status = _clean_status(data.get("status"))
     notes = _clean_notes(data.get("notes"))
+    mark_complete = data.get("mark_records_complete", False)
+    if not isinstance(mark_complete, bool):
+        raise PurchaseValidationError("mark_records_complete must be a boolean")
 
     conn = get_connection()
     try:
@@ -242,6 +245,14 @@ def create_purchase(data: dict[str, Any]) -> Purchase:
                 (library_id, purchase_date, amount, purchase_type, status, notes),
             )
             purchase_id = cur.fetchone()[0]
+            if mark_complete:
+                # Same transaction as the insert: a record never lands with
+                # its completeness flag only half-applied.
+                cur.execute(
+                    "UPDATE steam.library_entries SET purchase_records_complete = TRUE, "
+                    "updated_at = now() WHERE library_id = %s",
+                    (library_id,),
+                )
     finally:
         conn.close()
     return get_purchase(purchase_id)

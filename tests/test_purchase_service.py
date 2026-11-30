@@ -1,5 +1,6 @@
 """Unit tests for purchase-service validation that need no database."""
 
+import datetime as dt
 from decimal import Decimal
 
 import pytest
@@ -94,3 +95,84 @@ def test_refunded_purchase_has_zero_effective_amount():
         paid_amount=Decimal("68.00"), purchase_type="base", status="refunded", notes=None,
     )
     assert purchase.effective_amount == Decimal("0.00")
+
+
+# --- create_purchase: completeness flag shares the insert transaction -----
+
+
+class _Cursor:
+    def __init__(self, library_id: int) -> None:
+        self.executed: list[tuple[str, tuple]] = []
+        self._library_id = library_id
+
+    def execute(self, sql, params=()):
+        self.executed.append((sql, params))
+        if sql.startswith("SELECT library_id FROM steam.library_entries"):
+            self._result = (self._library_id,)
+        elif sql.startswith("SELECT 1 FROM steam.games"):
+            self._result = (1,)
+        elif "INSERT INTO steam.purchases" in sql:
+            self._result = (7,)
+        elif "SELECT p.purchase_id" in sql:
+            self._result = (
+                7, self._library_id, 1, "Hades", dt.date(2025, 3, 14),
+                Decimal("46.00"), "base", "paid", None,
+            )
+        else:
+            self._result = None
+
+    def fetchone(self):
+        return self._result
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+class _Connection:
+    def __init__(self, cursor) -> None:
+        self._cursor = cursor
+
+    def cursor(self):
+        return self._cursor
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def close(self):
+        pass
+
+
+def _patch_create(monkeypatch, library_id=10):
+    cursor = _Cursor(library_id)
+    monkeypatch.setattr(purchase_service, "get_connection", lambda: _Connection(cursor))
+    return cursor
+
+
+def test_create_purchase_marks_complete_in_same_transaction(monkeypatch):
+    cursor = _patch_create(monkeypatch)
+    purchase_service.create_purchase({
+        "game_id": 1, "paid_amount": "46.00", "mark_records_complete": True,
+    })
+    flags = [params for sql, params in cursor.executed
+             if "purchase_records_complete = TRUE" in sql]
+    assert flags == [(10,)]
+
+
+def test_create_purchase_without_flag_leaves_completeness_untouched(monkeypatch):
+    cursor = _patch_create(monkeypatch)
+    purchase_service.create_purchase({"game_id": 1, "paid_amount": "46.00"})
+    assert not [sql for sql, _ in cursor.executed if "purchase_records_complete" in sql]
+
+
+def test_create_purchase_rejects_non_boolean_complete_flag(monkeypatch):
+    _patch_create(monkeypatch)
+    with pytest.raises(purchase_service.PurchaseValidationError):
+        purchase_service.create_purchase({
+            "game_id": 1, "paid_amount": "46.00", "mark_records_complete": "yes",
+        })
