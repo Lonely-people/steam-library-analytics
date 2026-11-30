@@ -1,11 +1,12 @@
 # Steam 个人游戏库与游玩成本分析系统 — 开发计划（PLAN.md）
 
-> 项目版本：v1.0（课程实验三基础版）  
-> 开发方式：单人完成；本地 Ubuntu 22.04 LTS 运行 Flask，远程连接华为云 openGauss  
-> **本地操作系统：Ubuntu 22.04 LTS（用户已确认）**  
-> 技术栈：Python 3.11 + uv + Flask + psycopg2 + HTML + Bootstrap + JavaScript + ECharts  
-> 数据来源：Steam Web API 为主；真实购买信息由用户选择性补充  
-> 本文件与同目录 `AGENTS.md` 配套使用，开发 Agent 必须同时遵守。
+> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入扩展；当前状态：S0–S9 全部完成并合并入 `main`（详见 §9）。
+>
+> 开发方式：单人完成；本地 Ubuntu 22.04 LTS 运行 Flask，远程连接华为云 openGauss。技术栈：Python 3.11 + uv + Flask + psycopg2 + HTML + Bootstrap + JavaScript + ECharts。
+>
+> 数据来源：Steam Web API 为主；真实购买信息由用户选择性补充（v1.1 支持导入用户自行导出的 Steam 消费历史）。
+>
+> 本文件与同目录 `CLAUDE.md` 配套使用，开发 Agent 必须同时遵守；Git 规则以 `.agents/skills/git-commit-rules/SKILL.md` 原文为准。
 
 ## 0. 最高优先级：分步实现、逐步审查
 
@@ -72,19 +73,25 @@
 - 购买记录 CRUD：游戏对应多笔购买记录；购买日期、实际支付金额、退款状态、基础游戏/DLC。
 - 免费游戏：区分永久免费、免费领取、礼物、付费、获取方式未知；处理 0 元与“价格未知”的差异。
 - 中英文界面：简体中文与 English，所有导航/按钮/表头/筛选/状态/空状态/错误文案/图表标题和图例可切换，记住语言选择。
-- 统计分析：题材时长占比、未启动率、非适用游戏排除后的未通关分析、每小时成本排行榜、付费吃灰榜、年度消费趋势。
-- 数据库：华为云 openGauss；至少 6 张关系表；主外键、唯一性、非空、默认值、CHECK、索引、参数化 SQL 和事务。
+- 统计分析：未启动率、非适用游戏排除后的未通关分析、每小时成本排行榜、付费吃灰榜、年度消费趋势、题材时长占比。
+- 数据库：华为云 openGauss；6 张关系表；主外键、唯一性、非空、默认值、CHECK、索引、参数化 SQL 和事务。
 - 测试与课程报告材料：运行说明、E-R 图、表说明、关键 SQL、真实功能截图、结果分析和个人开发总结。
+
+> **实现状态（当前代码）**：上列各项均已实现；**唯一例外是题材数据的维护**——`genres` / `game_genres` 两张表、统计接口与图表已就绪，但尚无写入题材的接口或界面，因此题材占比目前只会落到“未分类”。题材的自动补全（商店详情）与手动分类均未实现，见 §5。
+>
+> v1.1 另已实现购买记录批量导入（§9 S9），它不改变上述 v1.0 范围。
 
 ### 1.3 明确不在 v1.0 范围
 
 - Steam 登录/密码托管、多人账户系统、社交/好友、云部署 Flask。
 - 自动读取真实历史购买金额（Steam 游戏库 API 不提供）、绕过隐私限制。
 - Steam 成就同步、后台定时任务、游玩快照时间序列、复杂推荐算法。
-- React/Vue、Node.js/npm 构建系统、Docker、Redis、Celery、SQLAlchemy/Alembic。
+- React/Vue、Node.js/npm 构建系统、Redis、Celery、SQLAlchemy/Alembic。
 - 未经批准的网页爬虫、自动抓取 Steam 账号隐私页面。
 
 > 例外（v1.1 扩展，见 §9 S9）：允许用户**自行导出/保存** Steam 消费历史页面或粘贴文本后由后端解析，不涉及登录凭据托管、不发起需要登录的抓取请求；该扩展不改动 6 张表结构，也不新增第三方依赖。
+>
+> 说明：华为云 ECS 上以 Docker 容器运行 openGauss 属于**云端服务部署方式**，不属于本项目 Python 侧的 Docker 依赖；本地开发环境不引入 Docker。
 
 **课程演示优先保证“可用 CRUD + 真实数据库统计 + 同步链路”，避免超出单人 16 学时的工作量。**
 
@@ -106,7 +113,7 @@ flowchart TB
 - **开发机固定为 Ubuntu 22.04 LTS**，命令使用 Bash；项目 Python 3.11 由 uv 独立管理，不替换系统默认 Python。
 - 统一从本地 `127.0.0.1:5000` 访问 Flask，前后端同源，原则上不需要 CORS 依赖。
 - Steam API Key 仅放在后端 `.env`，不得出现在浏览器资源、日志、报错、提交文件中。
-- 若数据库在华为云 ECS，优先 SSH 端口转发：本地 `127.0.0.1:15432` → ECS 内网数据库监听地址/端口（如 26000，具体以实际为准）。
+- 若数据库在华为云 ECS，优先 SSH 端口转发：本地 `127.0.0.1:15432` → ECS 内网数据库监听地址/端口（本项目实际为 ECS 的 `127.0.0.1:15432`，见 §3.4.2）。
 - 若数据库是托管实例，依实例连接方式配置安全访问；**不得在未确认实例类型之前修改服务器网络规则**。
 - 不对公网监听 Flask，不开放 openGauss 数据库端口到 `0.0.0.0/0`。
 - 完成实际数据库连接验证前，不假定 Python 驱动与 openGauss 完全兼容。
@@ -230,21 +237,24 @@ git check-ignore .env
 .agents/skills/git-commit-rules/SKILL.md
 ```
 
-`AGENTS.md` 将强制所有后续开发 Agent 在**每次 `git add` / `git commit` 前**重新阅读该文件。S0 开发完成后，先给用户检查实际运行结果和工作区 diff，**获得明确批准才允许首个提交**。不在初始化时自动执行 `git add`、`git commit` 或 `git push`。
+`CLAUDE.md` 与本节规则要求所有后续开发 Agent 在**每次 `git add` / `git commit` 前**重新阅读该文件。S0 开发完成后，先给用户检查实际运行结果和工作区 diff，**获得明确批准才允许首个提交**。不在初始化时自动执行 `git add`、`git commit` 或 `git push`。
 
-### 3.4.2 Ubuntu 上的 SSH 隧道示例（仅 ECS 自建 openGauss）
+### 3.4.2 Ubuntu 上的 SSH 隧道示例（本项目实际用法）
 
-先与用户确认数据库部署类型、SSH 用户、ECS 公网地址、数据库监听地址和实际端口。若确实使用华为云 ECS，且数据库在 ECS 自身的 `127.0.0.1:26000` 上监听，可执行：
+当前部署：华为云 ECS 上用 Docker 运行 openGauss，容器端口仅绑定 ECS 的 `127.0.0.1:15432`；本地通过 SSH 隧道转发到同名本地端口。
 
 ```bash
-ssh -N -L 15432:127.0.0.1:26000 <ssh_user>@<ecs_public_ip>
+# 在本地 Ubuntu 终端执行，保持窗口打开
+ssh -N -L 15432:127.0.0.1:15432 my-ecs
 ```
 
+（`my-ecs` 为 `~/.ssh/config` 中的主机别名；等价写法是 `ssh -N -L 15432:127.0.0.1:15432 <ssh_user>@<ecs_public_ip>`。）
+
 - 这条命令要在**本地 Ubuntu 终端**执行，运行时保持终端连接。
-- `26000` 为示例数据库端口，`127.0.0.1` 是**从 SSH 服务器角度看到的数据库监听地址**；不能在未核实部署方式和监听地址时照抄。
+- 左侧 `15432` 是本地端口（对应 `.env` 的 `DB_PORT`）；右侧 `127.0.0.1:15432` 是**从 ECS 角度看到的**数据库监听地址与端口，不能照抄到其他部署。
 - SSH 连接建议使用密钥并在云端安全组中限制来源 IP；不要开放数据库端口给所有公网地址。
-- 如数据库不在同一台 ECS 上、是托管实例、使用跳板机或采用 SSL 直连，**应先确认架构并改用相应的安全连接方式**。
-- 隧道建立后，应用 `.env` 使用 `DB_HOST=127.0.0.1` 和 `DB_PORT=15432`；下一阶段用真实 `SELECT 1` 验证，不能把 SSH 建立成功等同于数据库登录成功。
+- 如数据库是托管实例、使用跳板机或采用 SSL 直连，**应先确认架构并改用相应的安全连接方式**。
+- 隧道建立后，用 `uv run python tests/db_check.py` 做真实 `SELECT 1` 验证；不能把 SSH 建立成功等同于数据库登录成功。
 
 ### 3.5 外部账号/服务与配置（不是 Python 依赖）
 
@@ -273,11 +283,11 @@ STEAM_ID64=REPLACE_ME
 STEAM_HTTP_TIMEOUT=20
 ```
 
-`.gitignore` 至少包含：`.env`、`.env.*`（但保留 `.env.example`）、`.venv/`、`__pycache__/`、`.pytest_cache/`、`.ruff_cache/`、`*.pyc`、`*.log`、私密数据与密钥目录；不要忽略 `uv.lock`、`PLAN.md`、`AGENTS.md` 和 `.agents/skills/git-commit-rules/SKILL.md`。技能文件进入版本控制，确保新 Agent 可以读到相同规则。
+`.gitignore` 至少包含：`.env`、`.env.*`（但保留 `.env.example`）、`.venv/`、`__pycache__/`、`.pytest_cache/`、`.ruff_cache/`、`*.pyc`、`*.log`、私密数据与密钥目录；不要忽略 `uv.lock`、`PLAN.md`、`CLAUDE.md` 和 `.agents/skills/git-commit-rules/SKILL.md`。技能文件进入版本控制，确保新 Agent 可以读到相同规则。
 
 ## 4. 数据库设计（6 张核心表）
 
-以下是最终结构约定，物理建表前先确认实际 openGauss 版本与语法兼容性，**不要直接在有重要数据的库里运行 DROP/重建脚本**。
+以下是已实施的结构（`database/schema.sql`，openGauss 7.0.0-RC3 实测通过），所有对象位于专用 schema `steam`。**不要直接在有重要数据的库里运行 DROP/重建脚本**；`schema.sql` 本身幂等、不删数据。
 
 ### 4.1 E-R 概念图
 
@@ -334,10 +344,10 @@ erDiagram
 ### 4.2 各表的必需字段与约束
 
 1. `games`：`game_id` PK、`steam_appid BIGINT UNIQUE NULL`、`game_name NOT NULL`、`developer`、`image_url`、`is_free_to_play BOOLEAN NULL`（NULL 表示商店分类未知）、`source`（steam/manual）；`steam_appid` 是同步去重键。
-2. `genres`：`genre_id` PK、`steam_genre_id VARCHAR UNIQUE NULL`、`name_zh`、`name_en`；题材双语显示，不复制两套数据。
+2. `genres`：`genre_id` PK、`steam_genre_id VARCHAR UNIQUE NULL`、`name_zh`、`name_en`；题材双语显示，不复制两套数据。（表结构已建；当前无写入数据的接口或界面，故统计中游戏均为“未分类”。）
 3. `game_genres`：`game_id`+`genre_id` 联合 PK，均 FK；允许一款游戏有多个题材。
 4. `library_entries`：`library_id` PK、`game_id UNIQUE FK`、`play_minutes BIGINT DEFAULT 0 CHECK >= 0`、`acquisition_type`、`completion_status`、`progress_percent SMALLINT NULL CHECK 0..100`、`purchase_records_complete BOOLEAN DEFAULT FALSE`、`is_hidden BOOLEAN DEFAULT FALSE`、`last_synced_at`。Steam API 不提供统一剧情通关进度，**进度/通关状态由用户维护，不可根据时长推断已通关**。
-5. `purchases`：`purchase_id` PK、`library_id FK`、`purchase_date`、`paid_amount NUMERIC(10,2) CHECK >= 0`、`purchase_type(base/dlc)`、`status(paid/refunded)`、`notes`；一个游戏可对应多条记录。第一版仅处理人民币、完整退款；部分退款暂不支持。
+5. `purchases`：`purchase_id` PK、`library_id FK`、`purchase_date`（`DATE`，另有 `CHECK (purchase_date = date_trunc('day', purchase_date))` 强制日粒度）、`paid_amount NUMERIC(10,2) CHECK >= 0`、`purchase_type(base/dlc)`、`status(paid/refunded)`、`notes`；一个游戏可对应多条记录。仅处理人民币、完整退款；部分退款暂不支持。v1.1 批量导入亦沿用该约束（外币需先折算为 CNY）。
 6. `sync_logs`：`sync_id` PK、`sync_started_at`、`sync_finished_at`、`status(running/success/failed)`、`fetched_count`、`message`；独立日志表，不强造游戏外键。
 
 枚举值作为稳定英文代码存储，而不是中文界面词：
@@ -376,7 +386,7 @@ erDiagram
 - `include_played_free_games=true` 只说明“玩过的免费游戏可返回”，**不能保证全部未启动的免费游戏被同步**。
 - 若接口无权限、密钥无效、账号资料不可见或请求失败，应显示友好提示并保留本地数据。
 - Steam API 无个人真实历史购买价格/日期；这两项必须由用户在购买管理中补录，绝不以商店现价冒充。
-- 游戏题材需要额外数据源。优先商店详情补全（失败可回退），并允许在游戏编辑页手动分类。官方接口的稳定性不能与非官方商店详情接口混为一谈。
+- 游戏题材需要额外数据源。**当前版本尚未接入题材来源，也没有题材编辑入口**，题材占比只会落到“未分类”；后续若补全，优先商店详情并允许手动分类。官方接口的稳定性不能与非官方商店详情接口混为一谈。
 - 测试允许使用本地固定 JSON 样本，但页面/日志必须明确标为“模拟数据”，不得宣称真实 Steam 同步成功。
 
 ## 6. 前后端分层与接口
@@ -385,10 +395,12 @@ erDiagram
 
 | 页面 | 功能 |
 |---|---|
-| Dashboard | 总游戏数、总时长、已知消费、未启动率、同步状态 |
-| Library | 游戏展示、搜索筛选、编辑题材/状态、手动添加、隐藏/删除、手动同步 |
-| Purchases | 单款游戏多笔购买记录，增加/修改/删除，退款和数据完整性标记 |
-| Analytics | 题材游玩时长占比、未启动率/未通关率、付费每小时成本、吃灰金额、年度消费 |
+| Dashboard `/dashboard` | 总游戏数、总游玩时长、已知消费、未启动率、未通关率、状态待确认数、消费记录不完整数、最近一次同步状态 |
+| Library `/library` | 游戏列表、按名称搜索、按来源/获取方式/通关状态筛选、分页、手动添加、编辑（名称、开发商、获取方式、通关状态、进度、消费记录完整性、隐藏）、隐藏/取消隐藏、删除手动游戏、手动同步 Steam |
+| Purchases `/purchases` | 按游戏筛选；新增/编辑/删除购买记录；成本面板（净支出、已退款、记录数、每小时成本、是否完整）；v1.1 批量导入（模板下载、Steam 历史解析、预览校对、单事务提交） |
+| Analytics `/analytics` | 题材游玩时长占比、未启动率/未通关率、付费每小时成本排行（可切换升降序）、付费吃灰榜、零成本游戏、年度消费趋势 |
+
+路由落点：`/dashboard`、`/analytics` 在 `routes/statistics.py`，`/library` 在 `routes/pages.py`，`/purchases` 在 `routes/purchases.py`。
 
 双语：默认简体中文；中文/English 一键切换；`localStorage` 记住语言；`data-i18n` 或等效字典统一维护字符串；ECharts 标题、图例和 tooltip 也要翻译。数据状态、外键和 SQL 逻辑不随语言变化。
 
@@ -407,10 +419,16 @@ erDiagram
 | `POST /api/purchases` | 新增购买记录 |
 | `PUT /api/purchases/<id>` | 修改购买记录 |
 | `DELETE /api/purchases/<id>` | 删除购买记录 |
+| `GET /api/games/<id>/cost` | 单款游戏成本汇总 |
+| `GET /api/purchases/import/template` | 下载 CSV/JSON 导入模板（v1.1） |
+| `POST /api/purchases/import/preview` | 解析并预检、不写库（v1.1） |
+| `POST /api/purchases/import/commit` | 单事务导入（v1.1） |
 | `GET /api/stats/overview` | 总览 KPI |
 | `GET /api/stats/genres` | 题材时长占比 |
-| `GET /api/stats/costs` | 每小时成本排行榜 |
+| `GET /api/stats/costs` | 每小时成本排行榜、吃灰榜、零成本 |
 | `GET /api/stats/yearly` | 年度消费 |
+
+另有页面路由：`GET /`（重定向到 `/library`）、`GET /library`、`GET /purchases`、`GET /dashboard`、`GET /analytics`。
 
 统一返回 JSON；成功/失败 HTTP 状态码合理；异常内容脱敏；所有 SQL 参数化；不直接将异常堆栈返回浏览器。
 
@@ -418,20 +436,20 @@ erDiagram
 
 1. **游戏库范围**：当前非隐藏的本地游戏库；由 API 可能漏报的免费游戏，不纳入未发现数据。
 2. **未启动率**：`play_minutes = 0` 的非隐藏游戏数 / 非隐藏游戏总数；分母为零时显示“暂无数据”。
-3. **未通关率**：只针对有明确完成概念且用户已确认状态的游戏；`not_applicable`、`unknown` 不放入分母；`playing/abandoned` 可计未通关。单独说明“状态待确认”数量。
+3. **未通关率**：分母只含 `playing` / `completed` / `abandoned` 三种用户已明确状态的游戏，`not_applicable` 与 `unknown` 都不进分母；分子为 `playing` / `abandoned`。`unknown` 另以“状态待确认”数量单独显示。
 4. **题材时长占比**：多题材游戏的时长按它拥有的题材数量均分，避免总量重复；无题材归“未分类”。
 5. **每小时成本**：`SUM(有效已支付购买额) × 60 / play_minutes`，仅消费记录完整、支出 > 0、时长 > 0 的游戏参与付费排名。按升序最划算、降序最贵。
 6. **年度消费趋势**：按 `purchase_date` 所在年分组、使用有效已支付金额；仅反映已记录的数据，界面说明“实际账目可能不完整”。
-7. **付费吃灰金额**：消费记录完整、有效支出 > 0 且未启动的游戏支出合计。
+7. **付费吃灰金额**：消费记录完整、有效支出 > 0 且 `play_minutes = 0` 的游戏支出合计。
 8. **免费游戏**：参与数量/游玩时长/未启动率分析；零成本游戏与未知消费游戏均不混入付费成本排行。
-9. **人民币**：v1.0 只处理 CNY，暂不做币种汇率计算。
+9. **人民币**：v1.0 及 v1.1 导入均只写入 CNY；外币记录须由用户在导入预览中手工折算为 CNY 后才能入库，系统不做汇率计算（§9 S9）。
 
-## 8. 推荐项目结构
+## 8. 实际项目结构
 
 ```text
-steam-library/
+steam-library/                     # 当前 lab3/ 目录
 ├── PLAN.md
-├── AGENTS.md
+├── CLAUDE.md
 ├── .agents/
 │   └── skills/
 │       └── git-commit-rules/
@@ -448,14 +466,15 @@ steam-library/
 ├── database/
 │   ├── db.py
 │   ├── schema.sql
-│   └── queries.sql
+│   └── SCHEMA.md
 ├── routes/
+│   ├── pages.py
 │   ├── games.py
 │   ├── purchases.py
-│   ├── steam.py
 │   └── statistics.py
 ├── services/
 │   ├── steam_api.py
+│   ├── sync_service.py
 │   ├── game_service.py
 │   ├── purchase_service.py
 │   ├── purchase_import_service.py   # v1.1：购买记录批量导入解析/预检/落库
@@ -472,20 +491,29 @@ steam-library/
 │   ├── css/style.css
 │   └── js/
 │       ├── i18n.js
+│       ├── dashboard.js
 │       ├── library.js
 │       ├── purchases.js
 │       └── charts.js
 └── tests/
     ├── test_smoke.py
+    ├── test_db.py
     ├── test_steam_api.py
-    ├── test_stats.py
+    ├── test_sync_service.py
+    ├── test_game_service.py
+    ├── test_purchase_service.py
     ├── test_purchase_import.py        # v1.1：导入解析/匹配/事务测试
+    ├── test_purchase_import_api.py    # v1.1：导入 HTTP 接口测试
+    ├── test_stats_service.py
+    ├── test_i18n_parity.py
+    ├── *_check.py                     # 连接真实数据库的校验脚本
     └── fixtures/
         ├── steam_owned_games.json
+        ├── steam_private.json
         └── purchase_import/           # v1.1：SIMULATED 解析样本（CSV/JSON/HTML）
 ```
 
-文件按阶段渐进创建，**目录是目标结构，不要求首个阶段一次性生成所有占位文件**。
+本清单已对照仓库实际文件校订，即为当前真实结构：Steam 同步路由由 `routes/pages.py` 与 `routes/games.py` 承担，当前没有独立的 `routes/steam.py` 或 `database/queries.sql`；`static/js/dashboard.js` 负责总览页，`charts.js` 为图表公共逻辑。
 
 ## 9. 分阶段实施和审查门禁
 
@@ -564,12 +592,15 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 | 未启动时长 | 每小时成本无除零错误 |
 | 退款 | 退款记录不计有效净支出 |
 | 未填写购买价格 | 显示“消费未知”，不能冒充 0 元 |
-| 多题材游戏 | 时长均分，题材占比合计合理 |
+| 多题材游戏 | 时长均分，题材占比合计合理（当前无题材写入入口，实际数据均为“未分类”） |
 | CRUD | 各完成一次新增、修改、查询、删除/隐藏 |
-| 双语 | 四页以及图表、异常/空状态均可切换 |
+| 双语 | 四页以及图表、异常/空状态均可切换（含 v1.1 导入弹窗） |
+| 购买导入（v1.1） | 模板下载；CSV/JSON/Steam HTML/粘贴文本解析；钱包充值、社区市场被跳过；外币行须手工折算；未绑定行不可提交；库内/批内重复默认不勾选；提交单事务且失败整批回滚 |
 | 启动/刷新 | `uv run python app.py` 可本地访问 |
 | 安全 | 代码与日志无密钥；数据库无公网不受控暴露 |
 | Git 纪律 | 审查前无暂存/提交；批准后只暂存具体路径，检查 staged stat，commit 原子、可用；无自动 push |
+
+当前自动化测试基线：`uv run pytest` 共 144 项全部通过（含需真实数据库的页面/接口一致性用例），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
 
 测试数据至少覆盖：付费游戏、永久免费、免费领取、礼物、消费未知、已退款、未玩、已玩未通关、已通关、无剧情通关概念、多题材等。真实 Steam 连通前先用模拟 JSON 测试，模拟测试和真实同步分别说明。
 
@@ -596,7 +627,7 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 6. 实验结果、优缺点和改进方向；
 7. 不少于 500 字的编程工作总结（仅记录本人实际完成和遇到的问题）。
 
-最终材料建议保留：源代码、`pyproject.toml`、`uv.lock`、数据库 SQL、E-R 图、真实界面截图、README、`PLAN.md`、`AGENTS.md`、原版 Git 技能和报告。Git 的 `.git/` 历史可留在本地用于开发审查；课程最终提交打包规则以教师要求为准，不随意包含真实密钥。提交前移除真实密钥/口令与未经授权的个人数据。
+最终材料建议保留：源代码、`pyproject.toml`、`uv.lock`、数据库 SQL、E-R 图、真实界面截图、README、`PLAN.md`、`CLAUDE.md`、原版 Git 技能和报告。Git 的 `.git/` 历史可留在本地用于开发审查；课程最终提交打包规则以教师要求为准，不随意包含真实密钥。提交前移除真实密钥/口令与未经授权的个人数据。
 
 ## 13. 外部参考（优先官方文档）
 
@@ -608,8 +639,14 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 - Bootstrap 下载：https://getbootstrap.com/docs/5.3/getting-started/download/
 - ECharts 下载：https://echarts.apache.org/handbook/en/basics/download/
 
-## 14. 待确认的真实环境信息
+## 14. 实际环境信息
 
-开发机系统已经确认是 **Ubuntu 22.04 LTS**。实施 S1 前仍需确认：ECS 自建 openGauss 还是华为云托管实例、**云端服务器**操作系统、数据库版本/端口、SSH 访问方式。**不要要求用户在聊天中发送明文密钥、数据库密码或私钥**；引导用户自行填写本地 `.env`。
+- 开发机：**Ubuntu 22.04 LTS**（已确认）。
+- 数据库：华为云 ECS 上以 Docker 容器运行的 **openGauss 7.0.0-RC3**，容器端口只绑定 ECS 的 `127.0.0.1:15432`；本地经 SSH 隧道 `ssh -N -L 15432:127.0.0.1:15432 my-ecs` 访问（见 §3.4.2）。
+- 业务账户：`steam_app`（非超管），业务库 `steam_library`，全部对象位于 schema `steam`。
+- 驱动：`psycopg2-binary` 已实测兼容该 openGauss 版本。
+- **不要要求用户在聊天中发送明文密钥、数据库密码或私钥**；`.env` 由用户自行填写。
 
-> **执行起点：S0。执行完成就停，等待用户检查，不可越过审查门禁。**
+## 15. 当前进度
+
+S0–S8（v1.0）与 S9（v1.1 购买记录批量导入）均已完成、经用户审查并按原子提交合并入本地 `main`。后续若继续开发，需先确认新任务范围并新建对应功能分支；合并与推送仍需用户逐次授权。
