@@ -171,7 +171,7 @@
     if (!body.items.length) {
       var row = document.createElement("tr");
       var td = document.createElement("td");
-      td.colSpan = 8;
+      td.colSpan = 7;
       td.className = "text-center text-muted py-4";
       td.textContent = t("msg.empty");
       row.appendChild(td);
@@ -226,15 +226,46 @@
     modal.show();
   }
 
+  function readProgress() {
+    // Return {value} for a valid whole-number percentage, {value: null} for
+    // an empty field, and {} for input that must not be submitted. parseInt
+    // would silently truncate 50.5 to 50, and a non-numeric value would turn
+    // into NaN -> JSON null and wipe a stored progress, so validate first.
+    var input = qs("field-progress");
+    // A number input reports invalid text (e.g. "12e", "--5") as an empty
+    // value with validity.badInput set; treating that as blank would clear
+    // the stored progress the user never meant to touch.
+    if (input.validity && input.validity.badInput) {
+      return {};
+    }
+    var raw = input.value.trim();
+    if (raw === "") {
+      return { value: null };
+    }
+    if (!/^\d+$/.test(raw)) {
+      return {};
+    }
+    var value = Number(raw);
+    if (value < 0 || value > 100) {
+      return {};
+    }
+    return { value: value };
+  }
+
   function submitEditor() {
+    var progress = readProgress();
+    if (!("value" in progress)) {
+      var box = qs("editor-error");
+      box.textContent = t("msg.progress_invalid");
+      box.classList.remove("d-none");
+      return;
+    }
     var payload = {
       game_name: qs("field-name").value.trim(),
       developer: qs("field-developer").value.trim() || null,
       acquisition_type: qs("field-acquisition").value,
       completion_status: qs("field-completion").value,
-      progress_percent: qs("field-progress").value === ""
-        ? null
-        : parseInt(qs("field-progress").value, 10),
+      progress_percent: progress.value,
       purchase_records_complete: qs("field-records").checked,
       is_hidden: qs("field-hidden").checked
     };

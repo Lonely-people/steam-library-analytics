@@ -78,6 +78,7 @@
       "msg.sync_fail": "同步失败",
       "msg.confirm_delete": "确定删除这个手动游戏吗？其购买记录也会一并删除。",
       "msg.error": "操作失败",
+      "msg.progress_invalid": "完成进度需为 0 到 100 之间的整数，或留空",
       "msg.no_purchase": "0 条",
 
       "unit.minutes": "分钟",
@@ -311,6 +312,7 @@
       "msg.sync_fail": "Sync failed",
       "msg.confirm_delete": "Delete this manual game? Its purchase records are deleted too.",
       "msg.error": "Operation failed",
+      "msg.progress_invalid": "Progress must be a whole number from 0 to 100, or left empty",
       "msg.no_purchase": "0",
       "unit.minutes": "min",
       "unit.hours": "h",
