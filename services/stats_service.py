@@ -11,7 +11,7 @@ Definitions used here (not invented in the frontend):
 * Cost per hour and the idle-spend figures only include games whose purchase
   records are explicitly marked complete, with net paid > 0.
 * Yearly spend groups by calendar year of purchase_date and counts only
-  non-refunded amounts.
+  non-refunded amounts, again limited to non-hidden entries.
 """
 
 from __future__ import annotations
@@ -229,18 +229,25 @@ def cost_ranking(*, order: str = "expensive") -> dict[str, list[dict[str, Any]]]
 
 
 def yearly_spend() -> list[dict[str, Any]]:
-    """Net paid per calendar year, excluding refunds; undated rows are omitted."""
+    """Net paid per calendar year, excluding refunds; undated rows are omitted.
+
+    Scoped to non-hidden entries like the other analytics aggregates, so the
+    yearly total stays consistent with ``known_spend`` instead of counting
+    games the user has hidden from the library.
+    """
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
-            cur.execute("""
+            cur.execute(f"""
                 SELECT EXTRACT(YEAR FROM p.purchase_date)::int AS year,
                        SUM(p.paid_amount) AS paid,
                        SUM(CASE WHEN p.status = 'refunded' THEN p.paid_amount ELSE 0 END)
                            AS refunded,
                        count(*) AS records
                 FROM steam.purchases p
+                JOIN steam.library_entries e ON e.library_id = p.library_id
                 WHERE p.purchase_date IS NOT NULL
+                  AND {_VISIBLE_ENTRIES}
                 GROUP BY EXTRACT(YEAR FROM p.purchase_date)
                 ORDER BY year
             """)
@@ -261,10 +268,17 @@ def yearly_spend() -> list[dict[str, Any]]:
 
 
 def undated_purchase_count() -> int:
+    """Purchase rows without a date, restricted to non-hidden entries."""
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
-            cur.execute("SELECT count(*) FROM steam.purchases WHERE purchase_date IS NULL")
+            cur.execute(f"""
+                SELECT count(*)
+                FROM steam.purchases p
+                JOIN steam.library_entries e ON e.library_id = p.library_id
+                WHERE p.purchase_date IS NULL
+                  AND {_VISIBLE_ENTRIES}
+            """)
             return cur.fetchone()[0]
     finally:
         conn.close()

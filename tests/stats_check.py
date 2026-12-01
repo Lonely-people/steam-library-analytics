@@ -54,6 +54,8 @@ def main() -> int:
     c = new_game("UnknownCost", acquisition_type="paid")
     d = new_game("Freebie", acquisition_type="free_to_play")
     e = new_game("NeverPlayed", acquisition_type="paid")
+    f = new_game("Hidden",
+                 acquisition_type="paid")  # hidden: must leave every aggregate
 
     with transaction() as cur:
         # a: 600 minutes, paid 60; two genres -> 300 each
@@ -86,6 +88,18 @@ def main() -> int:
                     "purchase_records_complete=TRUE WHERE game_id=%s", (e,))
         cur.execute("INSERT INTO steam.purchases (library_id, purchase_date, paid_amount) "
                     "SELECT library_id, NULL, 50 FROM steam.library_entries WHERE game_id=%s", (e,))
+        # f: hidden paid game with BOTH a dated and an undated record. If any
+        # aggregate forgets the non-hidden scope, these leak into the totals.
+        # The date is deliberately in a year no real data can use, so its
+        # absence from the chart proves the filter rather than just being
+        # mixed into an existing 2024 bucket.
+        cur.execute("UPDATE steam.library_entries SET play_minutes=200, "
+                    "purchase_records_complete=TRUE, is_hidden=TRUE WHERE game_id=%s", (f,))
+        cur.execute("INSERT INTO steam.purchases (library_id, purchase_date, paid_amount) "
+                    "SELECT library_id, DATE '2099-07-01', 999 FROM steam.library_entries "
+                    "WHERE game_id=%s", (f,))
+        cur.execute("INSERT INTO steam.purchases (library_id, purchase_date, paid_amount) "
+                    "SELECT library_id, NULL, 999 FROM steam.library_entries WHERE game_id=%s", (f,))
 
     print("=== overview ===")
     ov = client.get("/api/stats/overview").get_json()
@@ -141,6 +155,37 @@ def main() -> int:
     assert years.get(2024, Decimal(0)) >= Decimal("60.00"), years
     assert years.get(2025, Decimal(0)) >= Decimal("98.00"), years
     assert yearly["undated_records"] >= 1
+
+    print("\n=== hidden games leave every aggregate ===")
+    # The hidden fixture's dated record sits in a year no real data uses, so
+    # its absence proves the yearly scope filter works. Its undated record is
+    # checked by cross-querying the same definition directly.
+    assert 2099 not in years, "hidden game's dated purchase leaked into yearly spend"
+    assert not any(r["game_name"] == f"{PREFIX} Hidden" for r in costs["ranked"]), \
+        "hidden game ranked in cost list"
+    assert not any(r["game_name"] == f"{PREFIX} Hidden" for r in costs["idle"]), \
+        "hidden game in idle spend"
+    assert not any(r["game_name"] == f"{PREFIX} Hidden" for r in costs["zero_cost"]), \
+        "hidden game in zero-cost list"
+    with transaction() as cur:
+        cur.execute(
+            "SELECT count(*) FROM steam.purchases p "
+            "JOIN steam.library_entries e ON e.library_id = p.library_id "
+            "WHERE p.purchase_date IS NULL "
+            "AND COALESCE(e.is_hidden, FALSE) = FALSE"
+        )
+        expected_undated = cur.fetchone()[0]
+        cur.execute(
+            "SELECT COALESCE(SUM(CASE WHEN p.status = 'paid' "
+            "THEN p.paid_amount ELSE 0 END), 0) FROM steam.purchases p "
+            "JOIN steam.library_entries e ON e.library_id = p.library_id "
+            "WHERE EXTRACT(YEAR FROM p.purchase_date) = 2025 "
+            "AND COALESCE(e.is_hidden, FALSE) = FALSE"
+        )
+        expected_2025 = Decimal(cur.fetchone()[0] or 0).quantize(Decimal("0.01"))
+    assert yearly["undated_records"] == expected_undated, (
+        yearly["undated_records"], expected_undated)
+    assert years.get(2025, Decimal(0)) == expected_2025, (years, expected_2025)
 
     print("\n=== bad order value ===")
     r = client.get("/api/stats/costs?order=bogus")

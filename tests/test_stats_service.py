@@ -2,7 +2,74 @@
 
 from decimal import Decimal
 
+import pytest
+
 from services import stats_service
+
+
+class _RecordingCursor:
+    """Stand-in for a psycopg2 cursor that records executed SQL."""
+
+    def __init__(self, sql_log: list[str]) -> None:
+        self._sql_log = sql_log
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=None):
+        self._sql_log.append(sql)
+
+    def fetchall(self):
+        return []
+
+    def fetchone(self):
+        return (0,)
+
+
+class _RecordingConnection:
+    def __init__(self, sql_log: list[str]) -> None:
+        self._sql_log = sql_log
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def cursor(self):
+        return _RecordingCursor(self._sql_log)
+
+    def close(self):
+        pass
+
+
+@pytest.fixture()
+def capture_sql(monkeypatch):
+    """Patch the connection factory and return the list of executed SQL."""
+    log: list[str] = []
+
+    def fake_get_connection():
+        return _RecordingConnection(log)
+
+    monkeypatch.setattr(stats_service, "get_connection", fake_get_connection)
+    return log
+
+
+def test_yearly_spend_scopes_to_non_hidden_entries(capture_sql):
+    assert stats_service.yearly_spend() == []
+    sql = capture_sql[-1]
+    assert "JOIN steam.library_entries" in sql
+    assert "COALESCE(e.is_hidden, FALSE) = FALSE" in sql
+
+
+def test_undated_purchase_count_scopes_to_non_hidden_entries(capture_sql):
+    assert stats_service.undated_purchase_count() == 0
+    sql = capture_sql[-1]
+    assert "JOIN steam.library_entries" in sql
+    assert "COALESCE(e.is_hidden, FALSE) = FALSE" in sql
 
 
 def test_money_normalises_to_two_decimals():
