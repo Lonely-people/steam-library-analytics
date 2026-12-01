@@ -385,10 +385,14 @@
             orderTitle: item.order_title || null,
             orderIndex: item.order_index || 0,
             duplicate: false,
-            duplicateSource: null
+            duplicateSource: null,
+            // Seed the baseline from the parse so the first recompute does not
+            // treat every row as "just changed" and clear the server's
+            // selection.
+            wasDuplicate: Boolean(item.is_duplicate)
           };
         });
-        recalcDuplicates();
+        // Only edits from here on may alter the selection.
         renderImport();
         qs("import-preview").classList.remove("d-none");
         qs("import-submit").classList.remove("d-none");
@@ -402,22 +406,38 @@
       });
   }
 
+  // Amounts stay as the exact text the user typed so validation can reject
+  // more than two decimals instead of silently rounding them at submit.
+  var AMOUNT_RE = /^\d+(\.\d{1,2})?$/;
+
+  function amountText(row) {
+    return row.amount === null || row.amount === undefined
+      ? "" : String(row.amount).trim();
+  }
+
+  function hasValidAmount(row) {
+    return AMOUNT_RE.test(amountText(row));
+  }
+
+  function canonicalAmount(text) {
+    // Pad or trim to two decimals without floating point, so "46.5" and
+    // "46.50" produce the same fingerprint and the same submitted value.
+    var parts = String(text).trim().split(".");
+    var whole = parts[0].replace(/^0+(?=\d)/, "");
+    return (whole || "0") + "." + ((parts[1] || "") + "00").slice(0, 2);
+  }
+
   function fingerprint(row) {
     // A foreign-currency row arrives with paid_amount = null, and
     // Number(null) is 0, which would wrongly look importable. Reject
-    // empty/nullish values explicitly before converting.
-    if (row.amount === null || row.amount === undefined || row.amount === "") {
-      return null;
-    }
-    var amount = Number(row.amount);
-    if (row.gameId === null || row.gameId === undefined ||
-        isNaN(amount) || amount < 0) {
+    // empty, nullish or malformed values explicitly before converting.
+    if (row.gameId === null || row.gameId === undefined || !hasValidAmount(row)) {
       return null;
     }
     return [
       Number(row.gameId),
       row.date || null,
-      amount.toFixed(2),
+      canonicalAmount(amountText(row)),
       row.type,
       row.status
     ].join("|");
@@ -433,7 +453,6 @@
     });
     var seen = {};
     state.rows.forEach(function (row) {
-      var wasDuplicate = row.duplicate;
       row.duplicate = false;
       row.duplicateSource = null;
       var key = fingerprint(row);
@@ -451,16 +470,12 @@
         return;
       }
       seen[key] = true;
-      if (wasDuplicate) {
-        // Editing a row so it no longer matches frees it from the earlier
-        // duplicate warning, but it stays unselected until reviewed.
-        row.selected = false;
-      }
     });
     state.rows.forEach(function (row) {
-      if (row.duplicate && !row.wasDuplicate) {
-        // A row that just became a duplicate must not stay silently checked;
-        // the user can re-check it after reviewing.
+      if (row.duplicate !== row.wasDuplicate) {
+        // Either direction needs review: a row that just became a duplicate
+        // must not stay silently checked, and a row freed from a false
+        // duplicate stays unchecked until the user looks at it.
         row.selected = false;
       }
       row.wasDuplicate = row.duplicate;
@@ -480,12 +495,53 @@
     });
   }
 
-  function refreshDisabled() {
-    var boxes = document.querySelectorAll("#import-table-body tr");
-    for (var i = 0; i < boxes.length && i < state.rows.length; i += 1) {
-      var box = boxes[i].querySelector("input[type=checkbox]");
-      if (box) {
-        box.disabled = !eligible(state.rows[i]);
+  function syncRowVisuals() {
+    // Duplicate flags and selection are recomputed for the whole batch, so
+    // editing one row can change another; refresh every row's visuals in
+    // place instead of rebuilding the table (which would drop input focus).
+    var trs = qs("import-table-body").querySelectorAll("tr");
+    for (var i = 0; i < trs.length && i < state.rows.length; i += 1) {
+      var tr = trs[i];
+      var row = state.rows[i];
+
+      tr.classList.toggle("table-warning", row.duplicate);
+      var dupBox = tr.querySelector(".import-dup-box");
+      if (row.duplicate) {
+        if (!dupBox) {
+          dupBox = document.createElement("span");
+          dupBox.className = "import-dup-box";
+          dupBox.appendChild(badge(t("import.duplicate_badge"), "text-bg-warning"));
+          var dupSource = document.createElement("span");
+          dupSource.className = "import-dup-source";
+          dupBox.appendChild(dupSource);
+          dupBox.appendChild(document.createElement("br"));
+          tr.querySelector(".import-raw-title").after(dupBox);
+        }
+        dupBox.querySelector(".import-dup-source").textContent =
+          t("import.duplicate_" + row.duplicateSource);
+      } else if (dupBox) {
+        dupBox.remove();
+      }
+
+      var selectBox = tr.querySelector(".import-select-box");
+      if (selectBox) {
+        selectBox.disabled = !eligible(row);
+        selectBox.checked = row.selected;
+      }
+      var completeBox = tr.querySelector(".import-complete-box");
+      if (completeBox) {
+        completeBox.checked = row.markComplete;
+      }
+      var amountInput = tr.querySelector("input[type=number]");
+      var amountError = tr.querySelector(".invalid-feedback");
+      // A blank cell is "not yet filled" rather than malformed, so it only
+      // gets a flag once something was typed.
+      var invalid = !eligible(row) && amountText(row) !== "";
+      if (amountInput) {
+        amountInput.classList.toggle("is-invalid", invalid);
+      }
+      if (amountError) {
+        amountError.textContent = invalid ? t("import.amount_invalid") : "";
       }
     }
   }
@@ -503,6 +559,8 @@
     state.rows.forEach(function (row) {
       tbody.appendChild(renderImportRow(row));
     });
+    syncRowVisuals();
+    updateMarkAll();
     updateSubmit();
   }
 
@@ -522,11 +580,12 @@
     var checkCell = document.createElement("td");
     var checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.className = "form-check-input";
+    checkbox.className = "form-check-input import-select-box";
     checkbox.checked = row.selected;
     checkbox.disabled = !eligible(row);
     checkbox.addEventListener("change", function () {
       row.selected = checkbox.checked;
+      updateMarkAll();
       renderSummary();
       updateSubmit();
     });
@@ -536,18 +595,19 @@
     var rawCell = document.createElement("td");
     rawCell.className = "small";
     var title = document.createElement("div");
-    title.className = "fw-semibold";
+    title.className = "fw-semibold import-raw-title";
     title.textContent = row.raw.raw_title || "—";
     rawCell.appendChild(title);
     if (row.duplicate) {
-      rawCell.appendChild(badge(
-        t("import.duplicate_badge"),
-        "text-bg-warning"
-      ));
-      rawCell.appendChild(document.createTextNode(
-        t("import.duplicate_" + row.duplicateSource)
-      ));
-      rawCell.appendChild(document.createElement("br"));
+      var dupBox = document.createElement("span");
+      dupBox.className = "import-dup-box";
+      dupBox.appendChild(badge(t("import.duplicate_badge"), "text-bg-warning"));
+      var dupSource = document.createElement("span");
+      dupSource.className = "import-dup-source";
+      dupSource.textContent = t("import.duplicate_" + row.duplicateSource);
+      dupBox.appendChild(dupSource);
+      dupBox.appendChild(document.createElement("br"));
+      rawCell.appendChild(dupBox);
     }
     if (row.raw.requires_cny_conversion) {
       rawCell.appendChild(badge(
@@ -657,10 +717,12 @@
     amount.min = "0";
     amount.step = "0.01";
     amount.className = "form-control form-control-sm";
-    amount.value = row.amount === null || row.amount === undefined ? "" : row.amount;
+    amount.value = amountText(row);
     if (row.raw.requires_cny_conversion) {
       amount.classList.add("border-info");
     }
+    var amountError = document.createElement("div");
+    amountError.className = "invalid-feedback";
     amount.addEventListener("input", function () {
       var wasSelected = row.selected;
       row.amount = amount.value;
@@ -671,12 +733,13 @@
         // becomes importable, so select it for the user to confirm.
         row.selected = true;
       }
-      refreshDisabled();
-      checkbox.checked = row.selected;
+      syncRowVisuals();
+      updateMarkAll();
       renderSummary();
       updateSubmit();
     });
     amountCell.appendChild(amount);
+    amountCell.appendChild(amountError);
     tr.appendChild(amountCell);
 
     var typeCell = document.createElement("td");
@@ -721,10 +784,11 @@
     var completeCell = document.createElement("td");
     var complete = document.createElement("input");
     complete.type = "checkbox";
-    complete.className = "form-check-input";
+    complete.className = "form-check-input import-complete-box";
     complete.checked = row.markComplete;
     complete.addEventListener("change", function () {
       row.markComplete = complete.checked;
+      updateMarkAll();
     });
     completeCell.appendChild(complete);
     tr.appendChild(completeCell);
@@ -737,15 +801,24 @@
     if (!preview) {
       return;
     }
+    // Counts reflect what is on screen right now: binding a game, filling in a
+    // conversion or splitting a duplicate changes them immediately.
     var summary = preview.summary;
     var selected = state.rows.filter(function (row) { return row.selected; }).length;
+    var duplicates = state.rows.filter(function (row) { return row.duplicate; }).length;
+    var unmatched = state.rows.filter(function (row) {
+      return row.gameId === null || row.gameId === undefined;
+    }).length;
+    var foreignPending = state.rows.filter(function (row) {
+      return Boolean(row.raw.requires_cny_conversion) && !hasValidAmount(row);
+    }).length;
     var skipped = preview.skipped_reasons || {};
     var parts = [
       t("import.summary_total", { n: summary.total_parsed }),
       t("import.summary_ready", { n: selected }),
-      t("import.summary_duplicate", { n: summary.duplicate_count }),
-      t("import.summary_unmatched", { n: summary.unmatched_count }),
-      t("import.summary_foreign", { n: summary.foreign_currency_count }),
+      t("import.summary_duplicate", { n: duplicates }),
+      t("import.summary_unmatched", { n: unmatched }),
+      t("import.summary_foreign", { n: foreignPending }),
       t("import.summary_skipped", { n: summary.skipped_non_game_count }),
       t("import.skipped_detail", {
         wallet: skipped.wallet_funding || 0,
@@ -764,6 +837,19 @@
     var selected = state.rows.filter(function (row) { return row.selected; }).length;
     button.textContent = t("import.submit", { n: selected });
     button.disabled = selected === 0;
+  }
+
+  // The master "mark complete" box mirrors the rows: it is checked only while
+  // every row is marked, and clearing or ticking it drives the whole column.
+  function updateMarkAll() {
+    var master = qs("import-mark-all");
+    var all = state.rows.length > 0 && state.rows.every(function (row) {
+      return row.markComplete;
+    });
+    master.checked = all;
+    master.indeterminate = !all && state.rows.some(function (row) {
+      return row.markComplete;
+    });
   }
 
   function selectAll(value) {
@@ -796,12 +882,15 @@
       }
       if (fingerprint(row) === null) {
         showImportError(t("import.need_amount"));
+        syncRowVisuals();
         return;
       }
       items.push({
         game_id: row.gameId,
         purchase_date: row.date || null,
-        paid_amount: Number(row.amount).toFixed(2),
+        // Already validated and normalised to two decimals without any
+        // floating-point rounding.
+        paid_amount: canonicalAmount(amountText(row)),
         purchase_type: row.type,
         status: row.status,
         notes: row.notes.trim() || null,
