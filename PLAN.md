@@ -1,10 +1,10 @@
 # Steam 个人游戏库与游玩成本分析系统 — 开发计划（PLAN.md）
 
-> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入扩展；当前状态：S0–S9 全部完成并合并入 `main`（详见 §9）。
+> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入 + **v1.2 Steam OpenID 登录与商店元数据补全（规划中，尚未实施）**；当前状态：S0–S9 全部完成并合并入 `main`，S10 待开发（详见 §9）。
 >
 > 开发方式：单人完成；本地 Ubuntu 22.04 LTS 运行 Flask，远程连接华为云 openGauss。技术栈：Python 3.11 + uv + Flask + psycopg2 + HTML + Bootstrap + JavaScript + ECharts。
 >
-> 数据来源：Steam Web API 为主；真实购买信息由用户选择性补充（v1.1 支持导入用户自行导出的 Steam 消费历史）。
+> 数据来源：Steam Web API 为主；v1.2 增加 Steam OpenID 2.0 登录与公共商店 `appdetails` 元数据；真实购买信息仍由用户选择性补充（v1.1 支持导入用户自行导出的 Steam 消费历史）。
 >
 > 本文件与同目录 `CLAUDE.md` 配套使用，开发 Agent 必须同时遵守；Git 规则以 `.agents/skills/git-commit-rules/SKILL.md` 原文为准。
 
@@ -77,19 +77,21 @@
 - 数据库：华为云 openGauss；6 张关系表；主外键、唯一性、非空、默认值、CHECK、索引、参数化 SQL 和事务。
 - 测试与课程报告材料：运行说明、E-R 图、表说明、关键 SQL、真实功能截图、结果分析和个人开发总结。
 
-> **实现状态（当前代码）**：上列各项均已实现；**唯一例外是题材数据的维护**——`genres` / `game_genres` 两张表、统计接口与图表已就绪，但尚无写入题材的接口或界面，因此题材占比目前只会落到“未分类”。题材的自动补全（商店详情）与手动分类均未实现，见 §5。
+> **实现状态（当前代码）**：上列各项均已实现；**唯一例外是题材数据的维护**——`genres` / `game_genres` 两张表、统计接口与图表已就绪，但尚无写入题材的接口或界面，因此题材占比目前只会落到“未分类”。题材的自动补全（商店详情）与手动分类均未实现，见 §5。**v1.2（S10，规划中）将通过 Steam OpenID 登录 + 商店 `appdetails` 补全开发商与题材，解除该限制**；手动分类仍不在本版本范围。
 >
-> v1.1 另已实现购买记录批量导入（§9 S9），它不改变上述 v1.0 范围。
+> v1.1 另已实现购买记录批量导入（§9 S9），它不改变上述 v1.0 范围；v1.2（S10）增加 Steam 官方登录，属于对 §1.3 “Steam 登录/密码托管不在范围”的**明确修订**（见 §1.3 例外说明）。
 
 ### 1.3 明确不在 v1.0 范围
 
-- Steam 登录/密码托管、多人账户系统、社交/好友、云部署 Flask。
+- ~~Steam 登录/密码托管~~（v1.2 修订，见下方例外）、多人账户系统、社交/好友、云部署 Flask。
 - 自动读取真实历史购买金额（Steam 游戏库 API 不提供）、绕过隐私限制。
 - Steam 成就同步、后台定时任务、游玩快照时间序列、复杂推荐算法。
 - React/Vue、Node.js/npm 构建系统、Redis、Celery、SQLAlchemy/Alembic。
 - 未经批准的网页爬虫、自动抓取 Steam 账号隐私页面。
 
 > 例外（v1.1 扩展，见 §9 S9）：允许用户**自行导出/保存** Steam 消费历史页面或粘贴文本后由后端解析，不涉及登录凭据托管、不发起需要登录的抓取请求；该扩展不改动 6 张表结构，也不新增第三方依赖。
+>
+> 例外（v1.2 扩展，见 §9 S10）：允许通过 **Steam OpenID 2.0** 完成官方登录与身份确认。应用**不接触 Steam 密码、不托管 Cookie、不代理任何需登录的页面请求**；回调仅验签 OpenID 断言并获得 SteamID64，再调用公开 Web API。该扩展**不改动 6 张表结构**、不引入 users 表或 user_id 隔离（单用户模式），不新增 Python 第三方依赖（仅用标准库 + 已安装的 `requests`），也不引入后台线程/Celery。
 >
 > 说明：华为云 ECS 上以 Docker 容器运行 openGauss 属于**云端服务部署方式**，不属于本项目 Python 侧的 Docker 依赖；本地开发环境不引入 Docker。
 
@@ -258,9 +260,10 @@ ssh -N -L 15432:127.0.0.1:15432 my-ecs
 
 ### 3.5 外部账号/服务与配置（不是 Python 依赖）
 
-- 有效的 SteamID64。
+- 有效的 SteamID64；v1.2（S10）后可由 Steam OpenID 登录自动获取，手填项仅作未登录兜底。
 - 可用于公共 Web API 的 Steam Web API Key（由用户自行获得，勿让用户提供明文给 Agent）。
-- 可访问的 Steam 游戏详情隐私设置；需正确处理不公开导致的缺失。
+- 可访问的 Steam 游戏详情隐私设置；需正确处理不公开导致的缺失。**Steam OpenID 登录要求个人资料“游戏详情”公开，否则同步只返回空/受限结果。**
+- 本地 Flask 的 `FLASK_SECRET_KEY`（v1.2 起必需，用于签名会话）；由用户自行生成并写入 `.env`。
 - 华为云数据库类型、实例/主机地址、实际端口、数据库名称、**最小权限业务账户**。
 - 若走 ECS 隧道，需要 SSH 访问条件；不要把 SSH 私钥、数据库口令或密钥提交进仓库。
 
@@ -281,7 +284,16 @@ DB_SSLMODE=prefer
 STEAM_API_KEY=REPLACE_ME
 STEAM_ID64=REPLACE_ME
 STEAM_HTTP_TIMEOUT=20
+
+# v1.2（S10）：Flask 会话签名密钥；未配置时本地生成进程级临时密钥
+FLASK_SECRET_KEY=REPLACE_ME
+# 可选：覆盖 Steam OpenID 回调基址（默认按请求域名构造，回环开发无需填写）
+APP_BASE_URL=
 ```
+
+- `STEAM_ID64` 在 v1.2 后**不再是登录前置条件**：登录后由 OpenID 回调提供 SteamID64；保留该项作为未登录手动同步与单元测试的兜底。
+- `FLASK_SECRET_KEY` 必须由用户自行填写为随机值并保存在 `.env`；若为空或 `REPLACE_ME`，应用在开发模式下回退为进程级随机密钥（重启后登录态失效），不得把该回退用于任何公开部署。
+- Steam OpenID 的 `return_to` 由 `APP_BASE_URL`（若设置）或请求的 scheme/host 构造；Steam 要求 `return_to` 与 `realm` 一致，本应用固定使用 `https://steamcommunity.com/openid/login` 作为 `openid.op_endpoint`。
 
 `.gitignore` 至少包含：`.env`、`.env.*`（但保留 `.env.example`）、`.venv/`、`__pycache__/`、`.pytest_cache/`、`.ruff_cache/`、`*.pyc`、`*.log`、私密数据与密钥目录；不要忽略 `uv.lock`、`PLAN.md`、`CLAUDE.md` 和 `.agents/skills/git-commit-rules/SKILL.md`。技能文件进入版本控制，确保新 Agent 可以读到相同规则。
 
@@ -344,10 +356,10 @@ erDiagram
 ### 4.2 各表的必需字段与约束
 
 1. `games`：`game_id` PK、`steam_appid BIGINT UNIQUE NULL`、`game_name NOT NULL`、`developer`、`image_url`、`is_free_to_play BOOLEAN NULL`（NULL 表示商店分类未知）、`source`（steam/manual）；`steam_appid` 是同步去重键。
-2. `genres`：`genre_id` PK、`steam_genre_id VARCHAR UNIQUE NULL`、`name_zh`、`name_en`；题材双语显示，不复制两套数据。（表结构已建；当前无写入数据的接口或界面，故统计中游戏均为“未分类”。）
+2. `genres`：`genre_id` PK、`steam_genre_id VARCHAR UNIQUE NULL`、`name_zh`、`name_en`；题材双语显示，不复制两套数据。（表结构已建；S10 之前无写入数据的接口或界面，故统计中游戏均为“未分类”；S10 通过商店 `appdetails` 补全题材后，统计将出现真实分类。）
 3. `game_genres`：`game_id`+`genre_id` 联合 PK，均 FK；允许一款游戏有多个题材。
 4. `library_entries`：`library_id` PK、`game_id UNIQUE FK`、`play_minutes BIGINT DEFAULT 0 CHECK >= 0`、`acquisition_type`、`completion_status`、`progress_percent SMALLINT NULL CHECK 0..100`、`purchase_records_complete BOOLEAN DEFAULT FALSE`、`is_hidden BOOLEAN DEFAULT FALSE`、`last_synced_at`。Steam API 不提供统一剧情通关进度，**进度/通关状态由用户维护，不可根据时长推断已通关**。
-5. `purchases`：`purchase_id` PK、`library_id FK`、`purchase_date`（`DATE`，另有 `CHECK (purchase_date = date_trunc('day', purchase_date))` 强制日粒度）、`paid_amount NUMERIC(10,2) CHECK >= 0`、`purchase_type(base/dlc/bundle)`、`status(paid/refunded)`、`notes`；一个游戏可对应多条记录。仅处理人民币、完整退款；部分退款暂不支持。v1.1 批量导入亦沿用该约束（外币需先折算为 CNY）；v1.2 新增 `bundle`，表示“本体+DLC”等捆绑包购买：一笔订单含一个本体与任意个 DLC 时合并为一条捆绑包记录（金额取订单总额）；含多款完整游戏的订单按游戏拆成多条，金额按订单总额平均预填（尾差计入最后一条，合计仍等于总额），用户可在预览中修改。
+5. `purchases`：`purchase_id` PK、`library_id FK`、`purchase_date`（`DATE`，另有 `CHECK (purchase_date = date_trunc('day', purchase_date))` 强制日粒度）、`paid_amount NUMERIC(10,2) CHECK >= 0`、`purchase_type(base/dlc/bundle)`、`status(paid/refunded)`、`notes`；一个游戏可对应多条记录。仅处理人民币、完整退款；部分退款暂不支持。v1.1 批量导入亦沿用该约束（外币需先折算为 CNY）；v1.1 新增 `bundle`，表示“本体+DLC”等捆绑包购买：一笔订单含一个本体与任意个 DLC 时合并为一条捆绑包记录（金额取订单总额）；含多款完整游戏的订单按游戏拆成多条，金额按订单总额平均预填（尾差计入最后一条，合计仍等于总额），用户可在预览中修改。
 6. `sync_logs`：`sync_id` PK、`sync_started_at`、`sync_finished_at`、`status(running/success/failed)`、`fetched_count`、`message`；独立日志表，不强造游戏外键。
 
 枚举值作为稳定英文代码存储，而不是中文界面词：
@@ -388,6 +400,13 @@ erDiagram
 - 若接口无权限、密钥无效、账号资料不可见或请求失败，应显示友好提示并保留本地数据。
 - Steam API 无个人真实历史购买价格/日期；这两项必须由用户在购买管理中补录，绝不以商店现价冒充。
 - 游戏题材需要额外数据源。**当前版本尚未接入题材来源，也没有题材编辑入口**，题材占比只会落到“未分类”；后续若补全，优先商店详情并允许手动分类。官方接口的稳定性不能与非官方商店详情接口混为一谈。
+- **v1.2（S10）实现题材自动补全**：通过公开商店 `https://store.steampowered.com/api/appdetails` 为已入库 Steam 游戏补全 `games.developer`、`games.is_free_to_play` 与 `genres` / `game_genres`。
+  - 该接口是公开商店页面接口（非 Partner API），**按单 AppID 请求、有 IP 频控（约 200 次 / 5 分钟）**；因此只在登录后的 `/library` 页面由前端分批（默认每批 10 款）触发，遇 HTTP 429 立即停止本批并提示稍后继续，**不引入后台线程、Celery 或定时任务**。
+  - `success: false`（下架、锁区、无详情）记为“不可用/跳过”，绝不伪造开发商或题材，也不因此删除本地数据。
+  - 题材名称优先复用内置的 Steam 官方题材 ID 中英映射；映射表外的新 ID 再补一次 `l=english` 请求，仍失败则降级保留单语并保证 `name_zh`/`name_en` 均非空。
+  - **字段覆盖规则**：`games.is_free_to_play` 属商店字段，可随补全刷新；`games.developer` 仅在原值为空时填充，**不覆盖用户已在游戏库手工修改的开发商**（§4.4 保留用户维护字段）。
+  - **重复补全**：以“尚无题材关联”作为待补全条件；商店确无题材（下架/无详情）的游戏会在后续手动运行中再次尝试，本批通过响应中的 `skipped_appids` 让前端在当前会话内跳过，不构成无界循环（每批限量 + 429 中止）。
+- **v1.2 登录边界**：仅使用 Steam OpenID 2.0 官方断言做身份确认，应用不接触密码/Cookie；登录成功后由 `GetPlayerSummaries` 取公开昵称与头像，并通过 `GetOwnedGames` 同步游戏库。隐私设置为“游戏详情不公开”时须友好提示并保留本地数据，不得把空结果当作清空依据。
 - 测试允许使用本地固定 JSON 样本，但页面/日志必须明确标为“模拟数据”，不得宣称真实 Steam 同步成功。
 
 ## 6. 前后端分层与接口
@@ -414,7 +433,12 @@ erDiagram
 | `GET /api/games/<id>` | 获取详情 |
 | `PUT /api/games/<id>` | 修改用户维护字段 |
 | `DELETE /api/games/<id>` | 手动游戏删除/Steam 游戏隐藏 |
-| `POST /api/steam/sync` | 用户手动触发 Steam 同步 |
+| `POST /api/steam/sync` | 用户手动触发 Steam 同步；已登录时优先使用会话中的 SteamID64 |
+| `POST /api/steam/enrich` | v1.2：调用商店 `appdetails` 分批补全开发商与题材，返回处理/补全/失败/剩余/限流标记 |
+| `GET /auth/steam/login` | v1.2：生成 nonce 后跳转 Steam OpenID 登录页 |
+| `GET /auth/steam/callback` | v1.2：验证 OpenID 断言，写入会话并自动同步游戏库，返回 `/library` |
+| `POST /auth/logout` | v1.2：清除会话中的 Steam 登录态 |
+| `GET /api/auth/me` | v1.2：返回当前登录状态与玩家公开资料（未登录返回 `authenticated: false`） |
 | `GET /api/steam/sync-logs` | 查看同步结果 |
 | `GET /api/purchases` | 查询购买记录 |
 | `POST /api/purchases` | 新增购买记录 |
@@ -445,6 +469,8 @@ erDiagram
 8. **免费游戏**：参与数量/游玩时长/未启动率分析；零成本游戏与未知消费游戏均不混入付费成本排行。
 9. **人民币**：v1.0 及 v1.1 导入均只写入 CNY；外币记录须由用户在导入预览中手工折算为 CNY 后才能入库，系统不做汇率计算（§9 S9）。
 
+- **v1.2（S10）题材自动补全**：`store.steampowered.com/api/appdetails` 只用于补全开发商、商店免费标记与题材，不据此推算购买价格/日期；多题材游戏的时长仍按题材数均分，无题材仍归“未分类”；补全失败不改动统计口径。
+
 ## 8. 实际项目结构
 
 ```text
@@ -470,11 +496,13 @@ steam-library/                     # 当前 lab3/ 目录
 │   └── SCHEMA.md
 ├── routes/
 │   ├── pages.py
+│   ├── auth.py                        # v1.2：Steam OpenID 登录/回调/退出/会话信息
 │   ├── games.py
 │   ├── purchases.py
 │   └── statistics.py
 ├── services/
 │   ├── steam_api.py
+│   ├── steam_auth.py                  # v1.2：OpenID 2.0 登录 URL 构造与断言验签
 │   ├── sync_service.py
 │   ├── game_service.py
 │   ├── purchase_service.py
@@ -500,6 +528,7 @@ steam-library/                     # 当前 lab3/ 目录
     ├── test_smoke.py
     ├── test_db.py
     ├── test_steam_api.py
+    ├── test_steam_auth.py             # v1.2：OpenID 登录 URL/验签/会话用例
     ├── test_sync_service.py
     ├── test_game_service.py
     ├── test_purchase_service.py
@@ -511,6 +540,8 @@ steam-library/                     # 当前 lab3/ 目录
     └── fixtures/
         ├── steam_owned_games.json
         ├── steam_private.json
+        ├── steam_player_summaries.json  # v1.2：SIMULATED 玩家资料
+        ├── steam_appdetails.json        # v1.2：SIMULATED 商店详情
         └── purchase_import/           # v1.1：SIMULATED 解析样本（CSV/JSON/HTML）
 ```
 
@@ -532,6 +563,7 @@ steam-library/                     # 当前 lab3/ 目录
 | S7 | SQL 统计接口 + ECharts 仪表盘 | 2h | SQL 查询结果、页面图表与数值核对 |
 | S8 | 中英文完整切换与测试、实验报告材料 | 2h | 双语对应界面、测试记录、报告截图清单 |
 | S9 | **v1.1 扩展**：购买记录批量导入（模板/Steam 导出解析 → 预检去重 → 单事务落库）+ 双语导入 UI | 3h | 解析样本测试与实际导入前后记录比对；重复导入默认不选中；未匹配/外币行受保护；`pytest`/`ruff` 通过 |
+| S10 | **v1.2 扩展（规划中）**：Steam OpenID 2.0 登录 + 公开 Store `appdetails` 元数据/题材补全 + 访客引导与登录态 UI | 4h | 验签成功/失败/篡改用例、真实 Steam 登录回调与自动同步、分批补全进度与 429 中止、题材图表真实分类、双语完赛 |
 | **合计** | | **16h（v1.0）** | |
 
 - [x] S0 已由用户审查通过
@@ -544,8 +576,11 @@ steam-library/                     # 当前 lab3/ 目录
 - [x] S7 已由用户审查通过
 - [x] S8 已由用户审查通过
 - [x] S9（v1.1 扩展）已由用户审查通过，fast-forward 合并入 `main`（`4ca61ed`、`80ecc7c`、`19c1ae9`）
+- [ ] S10（v1.2 扩展，规划中，尚未开发）
 
 > S9 属于 v1.0 课程交付之后的增量功能，在独立 `feature/purchase-import` 分支上完成三个原子任务后合并；不影响 S0–S8 的 v1.0 交付状态。实现与验收记录见下方 §9.1。
+>
+> **S10 也必须在独立 `feature/steam-openid-login` 分支上按原子任务实现**，完成整个阶段的功能级测试与用户审查后才合并；S10 的 `[ ]` 只有在三个阶段原子任务全部通过、且用户明确通过整个 S10 后才可改为 `[x]`。
 
 ### 9.1 S9 购买记录批量导入（v1.1）任务拆分
 
@@ -562,6 +597,31 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 完整设计细节见本地 `docs/purchase-import-plan.md`（`docs/` 已在 `.gitignore` 中，不纳入仓库）。
 
 **完成状态**：S9-1、S9-2、S9-3 均已完成并分别提交，功能级验证通过（`uv run pytest` 144 passed、`uv run ruff check .` 通过、两个实库校验脚本通过、Headless Chrome 端到端 14 项通过），已 fast-forward 合并入 `main`。
+
+### 9.2 S10 Steam OpenID 登录与元数据补全（v1.2）任务拆分
+
+> 状态：**规划中，尚未开发**。以下为待审查的设计口径；用户通过本计划后才在 `feature/steam-openid-login` 上实施。S10 不改动 6 张表结构、不新增 `users` 表或 `user_id` 隔离，不新增 Python 依赖。
+
+**范围目标**：在单用户本地库模式下接入 Steam OpenID 2.0 官方登录；登录后自动同步头像/昵称/游戏库/时长；再通过公开 Store `appdetails` 分批补全开发商、商店免费标记与题材，使 `/analytics` 的题材占比反映真实分类。未登录时保留完整访客浏览与编辑体验。
+
+**非目标**：多人账户与数据隔离；托管 Steam 密码/Cookie；自动获取历史购买金额/日期（仍走 `/purchases` 导入）；后台常驻任务/定时同步；手动题材分类编辑器（本版本仅自动补全）。
+
+| 原子任务 | 交付范围 | 验收要点 |
+|---|---|---|
+| S10-1 会话与 OpenID 认证 | `config.py`、`.env.example`（`FLASK_SECRET_KEY`、`APP_BASE_URL`）；`app.py`（secret_key、cookie 安全属性、注册 `routes.auth` 蓝图与上下文）；`services/steam_auth.py`（登录 URL 构造 + `check_authentication` 验签）；`services/steam_api.py`（`steam_id64` 显式参数 + `fetch_player_summary`）；`routes/auth.py`（`/auth/steam/login`、`/auth/steam/callback`、`POST /auth/logout`、`GET /api/auth/me`）；`tests/test_steam_auth.py`、`tests/fixtures/steam_player_summaries.json`（SIMULATED） | `openid.mode=id_res` 与 `return_to`/nonce 一致性校验；向 Steam POST `check_authentication` 并逐行严格匹配 `is_valid:true`；正则提取 17 位 SteamID64；篡改 nonce/return_to/无效 claimed_id 均拒绝；回调成功后 session 写入玩家公开资料并自动同步；**同步或数据库失败仍保留登录态并给出友好提示，不因自动同步失败导致登录回滚**；错误文案与页面不泄露 API Key/secret key；`SESSION_COOKIE_HTTPONLY=True`、`SAMESITE=Lax`、仅回环 HTTP 下不强制 `Secure` |
+| S10-2 同步联动与 appdetails 补全 | `services/steam_api.py`（`AppDetails` 数据类、双语题材映射、`fetch_app_details`、`SteamRateLimitError`）；`services/sync_service.py`（`sync_steam_library(steam_id64=...)`、`enrich_steam_metadata(limit=10)`，单款事务、`ON DUPLICATE KEY UPDATE`、先查后插 `game_genres`）；`services/game_service.py`（返回题材列表）；`routes/games.py`（`/api/steam/sync` 优先会话 SteamID64、新增 `POST /api/steam/enrich`）；`tests/test_sync_service.py`、`tests/fixtures/steam_appdetails.json`（SIMULATED） | 选择“steam 来源 + 有 AppID + 尚无题材关联”的游戏；`developer`/`is_free_to_play` 写入；题材字典按 `steam_genre_id` 幂等去重；HTTP 429 抛专用异常并安全中止本批、保留已保存进度；`success:false` 记为跳过并在响应返回 `skipped_appids`；SQL 检查不含 `ON CONFLICT`；未登录手动同步仍回退 `Config.STEAM_ID64`，两者皆空返回 400 并引导登录 |
+| S10-3 访客引导、登录态 UI 与双语 | `templates/base.html`（导航登录态：头像+昵称+退出 / 「通过 Steam 登录」）；`templates/library.html` + `static/js/library.js`（访客引导卡、登录同步结果横幅、分批补全按钮与进度、行内开发商与题材标签）；`templates/purchases.html`（消费历史导入引导补充）；`static/js/i18n.js`；`tests/test_i18n_parity.py`（密钥不泄露用例纳入 `FLASK_SECRET_KEY`）；`README.md`、`PLAN.md` 文档收尾 | 未登录访问 `/`、`/library`、`/dashboard`、`/purchases`、`/analytics` 不被拦截；导航与引导随登录态切换；退出后恢复访客视图；分批补全实时显示剩余数、429 时暂停并提示；题材标签随语言切换；`pytest`/`ruff` 通过；所有新增文案中英双语齐备；页面/接口不泄露密钥 |
+
+**关键约束（须在实现中遵守）**：
+
+- **单用户模式**：同库先后登录不同 Steam 账号会合并到同一 `library_entries`；界面须明确标注“单用户本地库模式”，不做静默账号隔离。
+- **不接触凭据**：只走 Steam OpenID 2.0 官方断言，不索取密码、不代理登录态、不抓取需登录页面。
+- **OpenID 验签**：`check_authentication` 的响应用 `\n` 逐行解析，必须存在且仅接受 `is_valid:true`；`claimed_id` 必须匹配 `https://steamcommunity.com/openid/id/<17位数字>`；`return_to` 与登录时保存值、`openid.claimed_id` 与实际域名须一致。
+- **限流与幂等**：`appdetails` 按单 AppID 请求并节流；429 立即停止本批且不丢失已处理进度；重复补全不得产生重复题材行（`game_genres` 复合主键 + 先查后插）。
+- **隐私与失败**：`GetOwnedGames` 返回空/403 时提示隐私限制并保留本地数据；空结果绝不触发删除。
+- **费率与显示**：`appdetails` 仅补全元数据，不参与任何成本口径；题材名称按当前界面语言显示，数据库只存中英两列。
+- **不新增依赖**：OpenID 仅用标准库（`urllib.parse`、`secrets`、`hmac`/`hashlib` 视需要）与已安装 `requests`。
+- **验证计划**：单元与静态测试无需外网；真实链路需 SSH 隧道 + `STEAM_API_KEY` + 公开的游戏详情隐私设置；无真实 Steam 登录环境时只报告“模拟样本通过”，不得冒充真实登录成功。
 
 ### 阶段交付统一模板
 
@@ -593,10 +653,12 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 | 未启动时长 | 每小时成本无除零错误 |
 | 退款 | 退款记录不计有效净支出 |
 | 未填写购买价格 | 显示“消费未知”，不能冒充 0 元 |
-| 多题材游戏 | 时长均分，题材占比合计合理（当前无题材写入入口，实际数据均为“未分类”） |
+| 多题材游戏 | 时长均分，题材占比合计合理（S10 之前无题材写入入口，实际数据均为“未分类”；S10 后由商店补全产生真实分类） |
 | CRUD | 各完成一次新增、修改、查询、删除/隐藏 |
 | 双语 | 四页以及图表、异常/空状态均可切换（含 v1.1 导入弹窗） |
 | 购买导入（v1.1） | 模板下载；CSV/JSON/Steam HTML/粘贴文本解析；钱包充值、社区市场被跳过；外币行须手工折算；未绑定行不可提交；库内/批内重复默认不勾选；提交单事务且失败整批回滚 |
+| Steam 登录（v1.2，S10） | OpenID 验签成功/篡改拒绝；回调写入会话并自动同步；未登录访客仍可浏览；退出恢复访客视图 |
+| 元数据补全（v1.2，S10） | 开发商/免费标记/题材写入；题材行幂等不重复；429 中止且保留进度；下架游戏跳过；题材图表出现真实分类 |
 | 启动/刷新 | `uv run python app.py` 可本地访问 |
 | 安全 | 代码与日志无密钥；数据库无公网不受控暴露 |
 | Git 纪律 | 审查前无暂存/提交；批准后只暂存具体路径，检查 staged stat，commit 原子、可用；无自动 push |
@@ -612,6 +674,8 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 - 使用数据库专用业务账户，尽量只授予应用所需表权限，不使用超级用户。
 - SQL 一律使用参数绑定；对前端输入做类型、长度、范围检查；前端展示外部游戏文本时转义以避免 XSS。
 - 服务器端请求 Steam 使用 HTTPS、超时、有限重试；不得在循环中无限请求。
+- Steam OpenID 登录：会话 Cookie 至少 `HttpOnly` + `SameSite=Lax`；登录 nonce 存入会话并一次性校验；回调重定向目标须为同源相对路径，拒绝开放重定向；`FLASK_SECRET_KEY` 仅来自环境变量，不写入日志/页面。
+- 商店 `appdetails` 仅用于元数据补全，须按单 AppID 节流并在 429 时停止，不参与成本统计，不以商店现价推算个人成交价。
 - 不执行破坏性数据库操作，尤其不针对已有远端数据库执行 `DROP DATABASE`、`TRUNCATE` 或无 WHERE 的 DELETE。
 - Flask 只绑定本机回环地址；SSH 隧道或批准的安全连接之外，不建议暴露 openGauss 公网端口。
 - 向云端写入模拟数据前告知用户用途和数量，避免覆盖现有重要数据；优先使用专用数据库/schema。
@@ -650,4 +714,6 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 
 ## 15. 当前进度
 
-S0–S8（v1.0）与 S9（v1.1 购买记录批量导入）均已完成、经用户审查并按原子提交合并入本地 `main`。后续若继续开发，需先确认新任务范围并新建对应功能分支；合并与推送仍需用户逐次授权。
+S0–S8（v1.0）与 S9（v1.1 购买记录批量导入）均已完成、经用户审查并按原子提交合并入本地 `main`。
+
+**S10（v1.2 Steam OpenID 登录 + Store `appdetails` 元数据/题材补全）尚处于规划阶段（`[ ]`）**：本版 `PLAN.md` 更新已列出范围、边界、原子任务拆解与验证计划，等待用户审查。用户通过本计划后，再于 `feature/steam-openid-login` 分支按 §9.2 的 S10-1 → S10-2 → S10-3 顺序逐项实现、逐项审查与提交。后续若继续开发，需先确认新任务范围并新建对应功能分支；合并与推送仍需用户逐次授权。
