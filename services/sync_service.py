@@ -162,6 +162,15 @@ def sync_steam_library() -> SyncResult:
     )
 
 
+def _iso(value: Any) -> str | None:
+    """Serialise a timestamp as ISO 8601 so the browser can parse it.
+
+    Flask would otherwise encode a datetime with RFC 2822 via http_date,
+    which ``new Date(...)`` cannot localise reliably.
+    """
+    return value.isoformat() if value is not None else None
+
+
 def latest_sync_logs(limit: int = 10) -> list[dict[str, Any]]:
     """Return recent sync log rows (newest first) for display."""
     conn = get_connection()
@@ -180,8 +189,8 @@ def latest_sync_logs(limit: int = 10) -> list[dict[str, Any]]:
     return [
         {
             "sync_id": r[0],
-            "sync_started_at": r[1],
-            "sync_finished_at": r[2],
+            "sync_started_at": _iso(r[1]),
+            "sync_finished_at": _iso(r[2]),
             "status": r[3],
             "fetched_count": r[4],
             "message": r[5],

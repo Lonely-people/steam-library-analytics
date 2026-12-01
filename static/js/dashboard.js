@@ -54,6 +54,32 @@
     return value === null || value === undefined ? "—" : value.toFixed(1) + "%";
   }
 
+  // The API sends naive ISO 8601 timestamps. Show the stored wall-clock
+  // digits with the active locale's ordering, with no timezone suffix and no
+  // conversion, so the value on the page matches the value in sync_logs.
+  function formatTime(value) {
+    if (!value) {
+      return "";
+    }
+    // A bare "YYYY-MM-DDTHH:MM:SS" would be parsed in the browser's zone and
+    // then shift when formatted, so pin both sides to UTC.
+    var hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(value);
+    var date = new Date(hasZone ? value : value + "Z");
+    if (isNaN(date.getTime())) {
+      return String(value);
+    }
+    return new Intl.DateTimeFormat(window.i18n.getLang(), {
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      timeZone: "UTC"
+    }).format(date);
+  }
+
   function renderKpis(ov) {
     var row = qs("kpi-row");
     row.innerHTML = "";
@@ -95,8 +121,7 @@
     line.className = "d-flex align-items-center gap-2 flex-wrap";
     var when = document.createElement("span");
     when.className = "small text-muted";
-    when.textContent = (latest.sync_finished_at || latest.sync_started_at || "")
-      .toString().replace("T", " ").slice(0, 19);
+    when.textContent = formatTime(latest.sync_finished_at || latest.sync_started_at);
     var count = document.createElement("span");
     count.className = "small text-muted";
     count.textContent = latest.fetched_count + " " + t("ana.games");
