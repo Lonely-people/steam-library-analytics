@@ -65,35 +65,103 @@ class Money:
     raw_text: str
 
 
-# Longer codes and symbols must be tested before their prefixes ("HK$"
-# before "$", "JP¥" before "¥"). A bare number defaults to CNY.
-_CURRENCY_MARKERS: tuple[tuple[str, str], ...] = (
+# Money symbols, longest first: a compound symbol must be tested before the
+# bare one it contains ("US$"/"ARS$" before "S$", "CA$" before "A$", "JP¥"
+# before "¥"). Matched as plain substrings against the upper-cased text.
+_SYMBOL_MARKERS: tuple[tuple[str, str], ...] = (
+    ("CDN$", "CAD"),
     ("ARS$", "ARS"),
+    ("MX$", "MXN"),
+    ("CA$", "CAD"),
     ("HK$", "HKD"),
     ("NT$", "TWD"),
     ("US$", "USD"),
     ("JP¥", "JPY"),
-    ("JPY", "JPY"),
-    ("CNY", "CNY"),
-    ("RMB", "CNY"),
-    ("USD", "USD"),
-    ("HKD", "HKD"),
-    ("TWD", "TWD"),
-    ("EUR", "EUR"),
-    ("GBP", "GBP"),
-    ("RUB", "RUB"),
-    ("ARS", "ARS"),
+    ("CN¥", "CNY"),
+    ("R$", "BRL"),
+    ("C$", "CAD"),
+    ("A$", "AUD"),
+    ("S$", "SGD"),
     ("¥", "CNY"),
     ("￥", "CNY"),
     ("$", "USD"),
     ("€", "EUR"),
     ("£", "GBP"),
     ("₽", "RUB"),
+    ("₩", "KRW"),
+    ("฿", "THB"),
+    ("₹", "INR"),
+    ("₺", "TRY"),
+    ("₴", "UAH"),
+    ("₦", "NGN"),
+    ("₫", "VND"),
+    ("₱", "PHP"),
+    ("ZŁ", "PLN"),  # zł, upper-cased for the comparison
 )
 
+# ISO codes that appear as standalone words in an amount cell. A code that
+# is not listed here is still a currency marker, just one the importer
+# cannot interpret, so it must never fall back to CNY.
+_CURRENCY_CODE_ALIASES = {
+    "RMB": "CNY",
+    "CNY": "CNY",
+    "USD": "USD",
+    "HKD": "HKD",
+    "TWD": "TWD",
+    "EUR": "EUR",
+    "GBP": "GBP",
+    "JPY": "JPY",
+    "RUB": "RUB",
+    "ARS": "ARS",
+    "CHF": "CHF",
+    "PLN": "PLN",
+    "KRW": "KRW",
+    "THB": "THB",
+    "IDR": "IDR",
+    "BRL": "BRL",
+    "MXN": "MXN",
+    "CAD": "CAD",
+    "AUD": "AUD",
+    "SGD": "SGD",
+    "INR": "INR",
+    "TRY": "TRY",
+    "UAH": "UAH",
+    "NGN": "NGN",
+    "VND": "VND",
+    "PHP": "PHP",
+}
+
+_CURRENCY_CODE_RE = re.compile(r"\b[A-Z]{3}\b")
+# "Rp" (Indonesian rupiah) is written as a two-letter prefix.
+_IDR_RUPIAH_RE = re.compile(r"\bRP\b")
+# Every currency symbol the importer knows, plus the ones it does not. When
+# no known marker matched, any symbol here means the currency is unknown.
+_MONEY_SYMBOL_RE = re.compile(r"[¥￥$€£₽₩฿₹₺₴₦₫₱₡¢₭₮₲₵₸₼₾₿¤]")
+
 _AMOUNT_RE = re.compile(r"-?\d+(?:[.,]\d+)*")
-_NEGATIVE_BEFORE_SYMBOL_RE = re.compile(r"-\s*[¥￥$€£₽]")
-_NEGATIVE_AFTER_SYMBOL_RE = re.compile(r"[¥￥$€£₽]\s*-")
+_NEGATIVE_BEFORE_SYMBOL_RE = re.compile(r"-\s*[¥￥$€£₽₩฿₹₺₴₦₫₱]")
+_NEGATIVE_AFTER_SYMBOL_RE = re.compile(r"[¥￥$€£₽₩฿₹₺₴₦₫₱]\s*-")
+
+
+def _detect_currency(text: str) -> str:
+    """Identify the currency of an amount cell.
+
+    A bare number is treated as CNY. An explicit currency the importer does
+    not know (an unlisted symbol or ISO code) returns ``"UNKNOWN"`` so the
+    row is flagged for manual conversion instead of being silently booked as
+    CNY, which would corrupt the stored cost.
+    """
+    upper = text.upper()
+    for marker, code in _SYMBOL_MARKERS:
+        if marker in upper:
+            return code
+    for token in _CURRENCY_CODE_RE.findall(upper):
+        return _CURRENCY_CODE_ALIASES.get(token, "UNKNOWN")
+    if _IDR_RUPIAH_RE.search(upper):
+        return "IDR"
+    if _MONEY_SYMBOL_RE.search(text):
+        return "UNKNOWN"
+    return "CNY"
 
 _MONTHS = {
     "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
@@ -114,12 +182,7 @@ def parse_money(text: str) -> Money:
     if not cleaned:
         raise PurchaseImportFormatError("amount is empty")
 
-    upper = cleaned.upper()
-    currency = "CNY"
-    for marker, code in _CURRENCY_MARKERS:
-        if marker in upper:
-            currency = code
-            break
+    currency = _detect_currency(cleaned)
 
     match = _AMOUNT_RE.search(cleaned)
     if match is None:
@@ -478,10 +541,17 @@ def _transaction_items(
     currency: str | None = None
     total_amount: Decimal | None = None
     requires_conversion = False
+    unknown_currency = False
     if money is not None:
         currency = money.currency
         if money.currency == "CNY":
             total_amount = _quantise(money.amount)
+        elif money.currency == "UNKNOWN":
+            # The amount is readable but its currency is not; booking it as
+            # CNY would silently corrupt the stored cost, so leave it for the
+            # user to convert from the original text.
+            requires_conversion = True
+            unknown_currency = True
         else:
             requires_conversion = True
 
@@ -523,6 +593,8 @@ def _transaction_items(
                 warnings.append("amount_rounded")
             if requires_conversion:
                 warnings.append("currency_conversion_required")
+                if unknown_currency:
+                    warnings.append("currency_unknown")
         if date_text.strip() and parsed_date is None:
             warnings.append("unrecognised_date")
         if purchase_type == "bundle":
@@ -838,6 +910,8 @@ def _template_item(
         paid_amount = None
         requires_conversion = True
         warnings.append("currency_conversion_required")
+        if currency == "UNKNOWN":
+            warnings.append("currency_unknown")
 
     return ParsedItem(
         row_index=row_index,

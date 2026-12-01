@@ -644,15 +644,22 @@
     // The duplicate badge is added by syncRowVisuals, which runs right after
     // the row is inserted, so it is built in exactly one place.
     if (row.raw.requires_cny_conversion) {
+      // An unrecognised currency is a distinct hazard from a foreign one we
+      // can name: it must never be treated as CNY, so say so plainly.
+      var currencyUnknown = row.raw.currency === "UNKNOWN";
       rawCell.appendChild(badge(
-        t("import.foreign_badge", { currency: row.raw.currency }),
-        "text-bg-info"
+        currencyUnknown
+          ? t("import.unknown_currency_badge")
+          : t("import.foreign_badge", { currency: row.raw.currency }),
+        currencyUnknown ? "text-bg-danger" : "text-bg-info"
       ));
       rawCell.appendChild(document.createTextNode(row.raw.raw_amount_text || ""));
       rawCell.appendChild(document.createElement("br"));
       var hint = document.createElement("span");
       hint.className = "text-muted";
-      hint.textContent = t("import.convert_hint");
+      hint.textContent = t(
+        currencyUnknown ? "import.unknown_currency_hint" : "import.convert_hint"
+      );
       rawCell.appendChild(hint);
       rawCell.appendChild(document.createElement("br"));
     }

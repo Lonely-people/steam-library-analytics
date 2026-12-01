@@ -47,6 +47,16 @@ def _read(name: str) -> str:
         ("$-9.99", "9.99", "USD", True),
         ("1,234.00", "1234.00", "CNY", False),
         ("1.234,50", "1234.50", "CNY", False),
+        # Currencies the importer can name but not convert are still named.
+        ("₩ 12,000", "12000", "KRW", False),
+        ("฿ 350.00", "350.00", "THB", False),
+        ("CHF 12.50", "12.50", "CHF", False),
+        ("zł 49,99", "49.99", "PLN", False),
+        ("Rp 75.000", "75.000", "IDR", False),
+        ("₹ 499", "499", "INR", False),
+        ("R$ 19,90", "19.90", "BRL", False),
+        # A currency the importer cannot identify must not be read as CNY.
+        ("¤ 12.00", "12.00", "UNKNOWN", False),
     ],
 )
 def test_parse_money(text, amount, currency, negative):
@@ -54,6 +64,21 @@ def test_parse_money(text, amount, currency, negative):
     assert money.amount == Decimal(amount)
     assert money.currency == currency
     assert money.is_negative is negative
+
+
+@pytest.mark.parametrize(
+    "text", ["₩ 12,000", "฿ 350.00", "CHF 12.50", "zł 49,99", "Rp 75.000", "¤ 12.00"]
+)
+def test_parse_money_never_silently_books_unlisted_currency_as_cny(text):
+    # The bug: an unlisted Steam regional currency fell through to CNY and
+    # was stored as if it were yuan. Any explicit non-CNY marker must instead
+    # surface as a currency the preview will not auto-import.
+    assert svc.parse_money(text).currency != "CNY"
+
+
+def test_parse_money_bare_number_and_cny_codes_are_still_cny():
+    for text in ("46.00", "CNY 12.50", "RMB 9.9", "¥ 46.00", "￥ 68", "CN¥ 20"):
+        assert svc.parse_money(text).currency == "CNY", text
 
 
 def test_parse_money_rejects_text_without_digits():
@@ -164,6 +189,38 @@ def test_chinese_history_parses_refund_and_wallet():
 def test_html_without_wallet_rows_is_rejected():
     with pytest.raises(svc.PurchaseImportFormatError):
         svc.parse_steam_html("<html><body><p>nothing</p></body></html>")
+
+
+@pytest.mark.parametrize(
+    ("total_text", "currency", "unknown"),
+    [
+        ("₩ 12,000", "KRW", False),
+        ("฿ 350.00", "THB", False),
+        ("CHF 12.50", "CHF", False),
+        ("zł 49,99", "PLN", False),
+        ("¤ 12.00", "UNKNOWN", True),
+    ],
+)
+def test_html_unlisted_currency_requires_conversion_not_cny(
+    total_text, currency, unknown
+):
+    content = (
+        '<html><body><table>'
+        '<tr class="wallet_table_row">'
+        '<td class="wht_date">7 Sep, 2025</td>'
+        '<td class="wht_items"><a href="/app/1/">Hades</a></td>'
+        '<td class="wht_type"><div>Purchase</div></td>'
+        f'<td class="wht_total">{total_text}</td>'
+        '</tr></table></body></html>'
+    )
+    item = svc.parse_steam_html(content).items[0]
+    # The amount is readable but not in CNY: it must wait for a manual
+    # conversion rather than being booked as if it were yuan.
+    assert item.currency == currency
+    assert item.requires_cny_conversion is True
+    assert item.paid_amount is None
+    assert "currency_conversion_required" in item.warnings
+    assert ("currency_unknown" in item.warnings) is unknown
 
 
 # --- bundled and multi-game orders -----------------------------------------
