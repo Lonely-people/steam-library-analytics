@@ -353,7 +353,11 @@ class _SteamHistoryHTMLParser(HTMLParser):
         # does not wrap them in links, so div text is collected as well.
         self._block_names: list[str] = []
         self._block_chunks: list[str] | None = None
-        self._skip_block = False
+        # One entry per open <div> inside wht_items: True means that div is a
+        # payment/refund label whose text must not be read as a product name.
+        # A block only ends when the div stack empties, so a nested <div>
+        # cannot reset it early.
+        self._div_stack: list[bool] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         classes = set((dict(attrs).get("class") or "").split())
@@ -367,7 +371,7 @@ class _SteamHistoryHTMLParser(HTMLParser):
             self._link_chunks = None
             self._block_names = []
             self._block_chunks = None
-            self._skip_block = False
+            self._div_stack = []
         elif self._row is not None and tag == "td":
             self._cell = next(
                 (name.removeprefix("wht_") for name in self._CELLS if name in classes),
@@ -375,19 +379,28 @@ class _SteamHistoryHTMLParser(HTMLParser):
             )
             self._chunks = []
             self._link_chunks = None
+            self._block_chunks = None
+            self._div_stack = []
         elif self._row is not None and tag == "a" and self._cell == "items":
             self._link_chunks = []
         elif self._row is not None and tag == "div" and self._cell == "items":
+            if self._div_stack:
+                # A div nested inside the current block: keep its text in the
+                # open block; only the outermost div decides skip vs product.
+                self._div_stack.append(self._div_stack[-1])
+                return
             if "wth_item_refunded" in classes:
                 # "退款" next to a title is a state label, not a product name.
-                self._skip_block = True
+                skip = True
                 self._block_chunks = None
             elif "wth_payment" in classes:
                 # Payment breakdown (e.g. "惊世奇珍") is not a product.
-                self._skip_block = True
+                skip = True
                 self._block_chunks = None
             else:
+                skip = False
                 self._block_chunks = []
+            self._div_stack.append(skip)
 
     def handle_data(self, data: str) -> None:
         if self._row is None or self._cell is None or not data.strip():
@@ -395,7 +408,7 @@ class _SteamHistoryHTMLParser(HTMLParser):
         self._chunks.append(data.strip())
         if self._link_chunks is not None:
             self._link_chunks.append(data.strip())
-        if self._block_chunks is not None and not self._skip_block:
+        if self._block_chunks is not None:
             self._block_chunks.append(data.strip())
 
     def handle_endtag(self, tag: str) -> None:
@@ -406,13 +419,16 @@ class _SteamHistoryHTMLParser(HTMLParser):
             if name:
                 self._links.append(name)
             self._link_chunks = None
-        elif tag == "div" and self._cell == "items" and self._skip_block:
-            self._skip_block = False
-        elif tag == "div" and self._cell == "items" and self._block_chunks is not None:
-            name = _join_text(self._block_chunks)
-            if name and name not in self._block_names:
-                self._block_names.append(name)
-            self._block_chunks = None
+        elif tag == "div" and self._cell == "items" and self._div_stack:
+            skip = self._div_stack.pop()
+            if self._div_stack:
+                # Still inside a nested div; the block is not finished.
+                return
+            if not skip and self._block_chunks is not None:
+                name = _join_text(self._block_chunks)
+                if name and name not in self._block_names:
+                    self._block_names.append(name)
+                self._block_chunks = None
         elif tag == "td" and self._cell is not None:
             if self._cell == "items":
                 self._row["links"] = list(self._links)
@@ -424,6 +440,7 @@ class _SteamHistoryHTMLParser(HTMLParser):
             self._links = []
             self._block_names = []
             self._block_chunks = None
+            self._div_stack = []
         elif tag == "tr":
             self.rows.append(self._row)
             self._row = None
@@ -668,6 +685,30 @@ def _cell(columns: Sequence[str], index: int | None) -> str:
     return columns[index].strip()
 
 
+def _group_pasted_rows(lines: Sequence[str]) -> list[str]:
+    """Merge physical lines into logical rows.
+
+    Copying the Steam history table to the clipboard puts every product
+    ``<div>`` of a multi-product order on its own line, so one logical row
+    (fixed tab-separated cells) can span several physical lines. Steam rows
+    always begin with a date, and the wrapped lines inside a cell do not, so
+    a physical line whose first cell parses as a date starts a new row; every
+    other line continues the current one.
+    """
+    rows: list[str] = []
+    current: list[str] = []
+    for line in lines:
+        starts_row = parse_date(line.split("\t", 1)[0]) is not None
+        if starts_row and current:
+            rows.append("\n".join(current))
+            current = [line]
+        else:
+            current.append(line)
+    if current:
+        rows.append("\n".join(current))
+    return rows
+
+
 def parse_pasted_text(content: str) -> ParseResult:
     lines = [
         line
@@ -685,32 +726,39 @@ def parse_pasted_text(content: str) -> ParseResult:
     type_col = _find_column(headers, ("type", "类型"))
     total_col = _find_column(headers, ("total", "总额", "金额"))
     has_header = None not in (date_col, items_col, type_col, total_col)
-    if not has_header:
-        # The visible Steam table order: Date, Items, Type, Total.
-        date_col, items_col, type_col, total_col = 0, 1, 2, 3
-
     data_lines = lines[1:] if has_header else lines
+
+    logical_rows = _group_pasted_rows(data_lines)
     items: list[ParsedItem] = []
     skipped = _empty_skipped()
-    for row_index, line in enumerate(data_lines, start=1):
-        columns = line.split("\t")
+    for row_index, logical in enumerate(logical_rows, start=1):
+        columns = logical.split("\t")
         if len(columns) < 4:
             raise PurchaseImportFormatError(
                 f"line {row_index}: expected at least 4 tab-separated columns"
             )
-        items_text = _cell(columns, items_col)
+        if not has_header:
+            # The visible Steam table order: Date, Items, Type, Total. The
+            # live page adds a base-price cell before the total, so the total
+            # is the last column whatever the row width is.
+            date_col, items_col, type_col, total_col = 0, 1, 2, len(columns) - 1
+        items_cell = _cell(columns, items_col)
+        # Multiple products in one order sit on separate lines inside the
+        # items cell; each is a distinct product, not one long title.
+        item_names = [part.strip() for part in items_cell.split("\n") if part.strip()]
+        items_text = " / ".join(item_names)
         parsed, reason = _transaction_items(
             row_index=row_index,
             date_text=_cell(columns, date_col),
             items_text=items_text,
-            item_names=[items_text] if items_text else [],
+            item_names=item_names,
             type_text=_cell(columns, type_col),
             total_text=_cell(columns, total_col),
         )
         if reason is not None:
             skipped[reason] += 1
         items.extend(parsed)
-    return ParseResult("text", items, skipped, row_count=len(data_lines))
+    return ParseResult("text", items, skipped, row_count=len(logical_rows))
 
 
 # --- CSV / JSON template ----------------------------------------------------

@@ -191,6 +191,40 @@ def test_html_without_wallet_rows_is_rejected():
         svc.parse_steam_html("<html><body><p>nothing</p></body></html>")
 
 
+def test_html_nested_div_in_product_block_keeps_one_name():
+    # A product div wrapping its title in a nested div must still read as a
+    # single product, not split at the inner </div>.
+    content = (
+        '<html><body><table>'
+        '<tr class="wallet_table_row">'
+        '<td class="wht_date">7 Sep, 2025</td>'
+        '<td class="wht_items"><div class="item"><div class="title">Hades</div></div></td>'
+        '<td class="wht_type"><div>Purchase</div></td>'
+        '<td class="wht_total">¥ 46.00</td>'
+        '</tr></table></body></html>'
+    )
+    result = svc.parse_steam_html(content)
+    assert [item.raw_title for item in result.items] == ["Hades"]
+    assert result.items[0].paid_amount == Decimal("46.00")
+
+
+def test_html_nested_payment_label_is_not_a_product():
+    # A skip-flagged payment/refund label with a nested div must stay skipped
+    # through its own closing tag and not leak its text as a product name.
+    content = (
+        '<html><body><table>'
+        '<tr class="wallet_table_row">'
+        '<td class="wht_date">7 Sep, 2025</td>'
+        '<td class="wht_items"><div>Dota 2</div>'
+        '<div class="wth_payment"><div>惊世奇珍</div></div></td>'
+        '<td class="wht_type"><div>游戏内购买</div></td>'
+        '<td class="wht_total">¥ 35.00</td>'
+        '</tr></table></body></html>'
+    )
+    result = svc.parse_steam_html(content)
+    assert [item.raw_title for item in result.items] == ["Dota 2"]
+
+
 @pytest.mark.parametrize(
     ("total_text", "currency", "unknown"),
     [
@@ -383,6 +417,42 @@ def test_pasted_text_without_header_uses_column_order():
 def test_pasted_text_requires_tabs():
     with pytest.raises(svc.PurchaseImportFormatError):
         svc.parse_pasted_text("Date,Items,Type,Total\n8 Jun 2025,Hades,Purchase,1\n")
+
+
+def test_pasted_text_joins_multiline_cells_from_steam_copy():
+    # Copying the live table puts each product of a multi-product order on
+    # its own line inside one cell, while the tab separators still follow
+    # the row. This used to fail with "expected 4 columns".
+    content = (
+        "Date\tItems\tType\tTotal\n"
+        "2025 年 3 月 14 日\tHollow Knight\n"
+        "挺进地牢\n"
+        "Undertale\t购买\t¥ 67.40\n"
+        "2025 年 3 月 20 日\tHades\t购买\t¥ 68.00\n"
+    )
+    result = svc.parse_pasted_text(content)
+    titles = [item.raw_title for item in result.items]
+    assert titles == ["Hollow Knight", "挺进地牢", "Undertale", "Hades"]
+    order = [item for item in result.items if item.row_index == 1]
+    assert all(item.order_title == "Hollow Knight / 挺进地牢 / Undertale" for item in order)
+
+
+def test_pasted_text_multiline_order_total_uses_last_column():
+    # Live copy carries a base-price cell before the total, and wrapped
+    # product lines must not shift the total column.
+    content = (
+        "2025 年 3 月 14 日\tHollow Knight\n"
+        "挺进地牢\t购买\t¥ 67.40\t¥ 67.40\n"
+    )
+    result = svc.parse_pasted_text(content)
+    assert [item.raw_title for item in result.items] == ["Hollow Knight", "挺进地牢"]
+    assert result.items[0].paid_amount == Decimal("33.70")
+    assert result.items[1].paid_amount == Decimal("33.70")
+
+
+def test_pasted_text_rejects_row_with_too_few_columns():
+    with pytest.raises(svc.PurchaseImportFormatError):
+        svc.parse_pasted_text("8 Jun, 2025\tHades\n")
 
 
 # --- CSV template -----------------------------------------------------------
