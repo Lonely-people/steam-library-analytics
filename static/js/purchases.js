@@ -45,11 +45,15 @@
   }
 
   function loadGames() {
+    // Hidden games can still own purchase records, so both dropdowns need
+    // every game, hidden ones included; they are labelled to stay distinct.
     // The API caps a page at 200, so walk pages until every game is loaded;
     // otherwise libraries over 200 games lose entries in the dropdowns.
     var collected = [];
     function fetchPage(offset) {
-      return request("/api/games?limit=" + PAGE_SIZE + "&offset=" + offset)
+      return request(
+        "/api/games?limit=" + PAGE_SIZE + "&offset=" + offset + "&include_hidden=true"
+      )
         .then(function (body) {
           collected = collected.concat(body.items);
           if (body.items.length === PAGE_SIZE && collected.length < body.total) {
@@ -63,7 +67,8 @@
       var options = state.games.map(function (game) {
         var option = document.createElement("option");
         option.value = String(game.game_id);
-        option.textContent = game.game_name;
+        option.textContent = game.game_name +
+          (game.is_hidden ? " " + t("purchases.hidden_tag") : "");
         return option;
       });
 
