@@ -618,7 +618,8 @@
     (state.preview.games || []).forEach(function (game) {
       var option = document.createElement("option");
       option.value = String(game.game_id);
-      option.textContent = game.game_name;
+      option.textContent = game.game_name +
+        (game.is_hidden ? " " + t("purchases.hidden_tag") : "");
       select.appendChild(option);
     });
     select.value = row.gameId === null || row.gameId === undefined

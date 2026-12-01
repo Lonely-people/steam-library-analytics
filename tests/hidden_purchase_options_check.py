@@ -87,6 +87,35 @@ def main() -> int:
         print("record game_name ->", record["game_name"])
         assert record["game_name"] == f"{PREFIX} Hidden Purchase"
 
+        print("\n=== PUT /api/purchases/<id> still saves against the hidden game ===")
+        r = client.put(f"/api/purchases/{purchase_id}", json={
+            "game_id": game_id, "purchase_date": "2025-05-06",
+            "paid_amount": "77.00", "purchase_type": "dlc", "status": "paid",
+            "notes": "edited while hidden",
+        })
+        print("PUT ->", r.status_code, r.get_json())
+        assert r.status_code == 200, r.get_json()
+        updated = r.get_json()
+        assert updated["purchase_id"] == purchase_id
+        assert updated["game_id"] == game_id
+        assert updated["game_name"] == f"{PREFIX} Hidden Purchase"
+        assert updated["paid_amount"] == "77.00"
+        assert updated["purchase_type"] == "dlc"
+        assert updated["notes"] == "edited while hidden"
+
+        print("\n=== GET /api/games/<id>/cost still aggregates the hidden game ===")
+        r = client.get(f"/api/games/{game_id}/cost")
+        print("cost ->", r.status_code, r.get_json())
+        assert r.status_code == 200, r.get_json()
+        cost = r.get_json()
+        assert cost["game_id"] == game_id
+        assert cost["game_name"] == f"{PREFIX} Hidden Purchase"
+        assert cost["record_count"] == 1
+        assert cost["net_paid"] == "77.00"
+        assert cost["refunded_total"] == "0.00"
+        assert cost["play_minutes"] == 0
+        assert cost["cost_per_hour"] is None, "unplayed game must not divide by zero"
+
         print("\nALL CHECKS PASSED")
         return 0
     finally:
