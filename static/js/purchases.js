@@ -499,6 +499,17 @@
     });
   }
 
+  function syncMatchBadge(el, row) {
+    // Binding a game clears the "not in library" warning, so this badge has to
+    // be part of the in-place refresh rather than baked in at row creation.
+    el.textContent = "";
+    if (row.raw.match_status === "unmatched" && !row.gameId) {
+      el.appendChild(badge(t("import.unmatched"), "text-bg-danger"));
+    } else if (row.raw.match_status === "ambiguous") {
+      el.appendChild(badge(t("import.ambiguous"), "text-bg-warning"));
+    }
+  }
+
   function syncRowVisuals() {
     // Duplicate flags and selection are recomputed for the whole batch, so
     // editing one row can change another; refresh every row's visuals in
@@ -536,6 +547,10 @@
       if (completeBox) {
         completeBox.checked = row.markComplete;
       }
+      var matchBadge = tr.querySelector(".import-match-badge");
+      if (matchBadge) {
+        syncMatchBadge(matchBadge, row);
+      }
       var amountInput = tr.querySelector("input[type=number]");
       var amountError = tr.querySelector(".invalid-feedback");
       // Flag only the amount field itself. Binding a game is tracked by the
@@ -561,17 +576,33 @@
     if (!state.preview) {
       return;
     }
-    recalcDuplicates();
-    recalcSelection();
-    renderSummary();
-
+    // Full rebuild: only on first load and on language change, when every
+    // option label and static badge has to be re-translated. Edits go through
+    // refreshDerived() instead and never touch this path.
     var tbody = qs("import-table-body");
     tbody.innerHTML = "";
     state.rows.forEach(function (row) {
       tbody.appendChild(renderImportRow(row));
     });
+    refreshDerived();
+  }
+
+  function refreshDerived() {
+    // Every derived view depends on the whole batch (a duplicate, the selected
+    // count, the master toggle), so recompute once and update in place. Row
+    // inputs keep their focus and the table is never rebuilt for an edit.
+    recalcDuplicates();
+    recalcSelection();
+    syncViews();
+  }
+
+  function syncViews() {
+    // Bind the current state to the DOM without recomputing it, so handlers
+    // that need to recompute at a specific point in their own logic can still
+    // reuse the same in-place refresh.
     syncRowVisuals();
     updateMarkAll();
+    renderSummary();
     updateSubmit();
   }
 
@@ -584,9 +615,8 @@
 
   function renderImportRow(row) {
     var tr = document.createElement("tr");
-    if (row.duplicate) {
-      tr.classList.add("table-warning");
-    }
+    // Row-level styling (warning background, duplicate badge, badge text) is
+    // all applied by syncRowVisuals once the row is in the document.
 
     var checkCell = document.createElement("td");
     var checkbox = document.createElement("input");
@@ -609,17 +639,8 @@
     title.className = "fw-semibold import-raw-title";
     title.textContent = row.raw.raw_title || "—";
     rawCell.appendChild(title);
-    if (row.duplicate) {
-      var dupBox = document.createElement("span");
-      dupBox.className = "import-dup-box";
-      dupBox.appendChild(badge(t("import.duplicate_badge"), "text-bg-warning"));
-      var dupSource = document.createElement("span");
-      dupSource.className = "import-dup-source";
-      dupSource.textContent = t("import.duplicate_" + row.duplicateSource);
-      dupBox.appendChild(dupSource);
-      dupBox.appendChild(document.createElement("br"));
-      rawCell.appendChild(dupBox);
-    }
+    // The duplicate badge is added by syncRowVisuals, which runs right after
+    // the row is inserted, so it is built in exactly one place.
     if (row.raw.requires_cny_conversion) {
       rawCell.appendChild(badge(
         t("import.foreign_badge", { currency: row.raw.currency }),
@@ -697,16 +718,12 @@
       ? "" : String(row.gameId);
     select.addEventListener("change", function () {
       row.gameId = select.value ? parseInt(select.value, 10) : null;
-      recalcDuplicates();
-      recalcSelection();
-      renderImport();
+      refreshDerived();
     });
     gameCell.appendChild(select);
-    if (row.raw.match_status === "unmatched" && !row.gameId) {
-      gameCell.appendChild(badge(t("import.unmatched"), "text-bg-danger"));
-    } else if (row.raw.match_status === "ambiguous") {
-      gameCell.appendChild(badge(t("import.ambiguous"), "text-bg-warning"));
-    }
+    var matchBadge = document.createElement("span");
+    matchBadge.className = "import-match-badge";
+    gameCell.appendChild(matchBadge);
     tr.appendChild(gameCell);
 
     var dateCell = document.createElement("td");
@@ -716,8 +733,7 @@
     date.value = row.date || "";
     date.addEventListener("change", function () {
       row.date = date.value;
-      recalcDuplicates();
-      renderImport();
+      refreshDerived();
     });
     dateCell.appendChild(date);
     tr.appendChild(dateCell);
@@ -744,10 +760,7 @@
         // becomes importable, so select it for the user to confirm.
         row.selected = true;
       }
-      syncRowVisuals();
-      updateMarkAll();
-      renderSummary();
-      updateSubmit();
+      syncViews();
     });
     amountCell.appendChild(amount);
     amountCell.appendChild(amountError);
@@ -768,8 +781,7 @@
     type.value = row.type;
     type.addEventListener("change", function () {
       row.type = type.value;
-      recalcDuplicates();
-      renderImport();
+      refreshDerived();
     });
     typeCell.appendChild(type);
     tr.appendChild(typeCell);
@@ -786,8 +798,7 @@
     status.value = row.status;
     status.addEventListener("change", function () {
       row.status = status.value;
-      recalcDuplicates();
-      renderImport();
+      refreshDerived();
     });
     statusCell.appendChild(status);
     tr.appendChild(statusCell);
@@ -869,13 +880,13 @@
       // rows the parse flagged as suspicious.
       row.selected = value && eligible(row) && !row.duplicate;
     });
-    renderImport();
+    refreshDerived();
   }
 
   function toggleMarkAll() {
     var value = qs("import-mark-all").checked;
     state.rows.forEach(function (row) { row.markComplete = value; });
-    renderImport();
+    refreshDerived();
   }
 
   function submitImport() {
