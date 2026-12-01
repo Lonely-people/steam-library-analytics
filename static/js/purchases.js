@@ -324,6 +324,7 @@
     qs("import-table-body").innerHTML = "";
     qs("import-summary").textContent = "";
     qs("import-mark-all").checked = true;
+    qs("import-mark-all").indeterminate = false;
     qs("import-file").value = "";
     qs("import-paste").value = "";
     showImportError("");
@@ -500,12 +501,13 @@
   }
 
   function syncMatchBadge(el, row) {
-    // Binding a game clears the "not in library" warning, so this badge has to
-    // be part of the in-place refresh rather than baked in at row creation.
+    // Binding a game resolves the "not in library" and "multiple candidates"
+    // prompts, so this badge has to be part of the in-place refresh rather
+    // than baked in at row creation.
     el.textContent = "";
     if (row.raw.match_status === "unmatched" && !row.gameId) {
       el.appendChild(badge(t("import.unmatched"), "text-bg-danger"));
-    } else if (row.raw.match_status === "ambiguous") {
+    } else if (row.raw.match_status === "ambiguous" && !row.gameId) {
       el.appendChild(badge(t("import.ambiguous"), "text-bg-warning"));
     }
   }
@@ -717,8 +719,16 @@
     select.value = row.gameId === null || row.gameId === undefined
       ? "" : String(row.gameId);
     select.addEventListener("change", function () {
+      var wasSelected = row.selected;
       row.gameId = select.value ? parseInt(select.value, 10) : null;
-      refreshDerived();
+      recalcDuplicates();
+      recalcSelection();
+      if (!wasSelected && eligible(row) && !row.duplicate) {
+        // Binding a game is the moment a blocked row becomes importable, so
+        // select it for the user to confirm, matching the amount input.
+        row.selected = true;
+      }
+      syncViews();
     });
     gameCell.appendChild(select);
     var matchBadge = document.createElement("span");
@@ -903,7 +913,11 @@
         return;
       }
       if (fingerprint(row) === null) {
-        showImportError(t("import.need_amount"));
+        // A blank amount is "not yet filled"; a filled but malformed one is a
+        // format error, so the message has to tell the two apart.
+        showImportError(t(
+          amountText(row) === "" ? "import.need_amount" : "import.amount_invalid"
+        ));
         syncRowVisuals();
         return;
       }
