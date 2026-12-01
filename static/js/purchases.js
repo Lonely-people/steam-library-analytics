@@ -409,6 +409,9 @@
   // Amounts stay as the exact text the user typed so validation can reject
   // more than two decimals instead of silently rounding them at submit.
   var AMOUNT_RE = /^\d+(\.\d{1,2})?$/;
+  // The schema stores NUMERIC(10, 2) and services/purchase_service.py rejects
+  // amounts >= 100000000, so the preview must not accept more than it can save.
+  var MAX_AMOUNT = 100000000;
 
   function amountText(row) {
     return row.amount === null || row.amount === undefined
@@ -416,7 +419,8 @@
   }
 
   function hasValidAmount(row) {
-    return AMOUNT_RE.test(amountText(row));
+    var text = amountText(row);
+    return AMOUNT_RE.test(text) && Number(text) < MAX_AMOUNT;
   }
 
   function canonicalAmount(text) {
@@ -534,9 +538,16 @@
       }
       var amountInput = tr.querySelector("input[type=number]");
       var amountError = tr.querySelector(".invalid-feedback");
-      // A blank cell is "not yet filled" rather than malformed, so it only
-      // gets a flag once something was typed.
-      var invalid = !eligible(row) && amountText(row) !== "";
+      // Flag only the amount field itself. Binding a game is tracked by the
+      // unchecked/disabled checkbox, not by this message, so an unbound row
+      // with a valid amount must not look like a format error. A blank cell is
+      // "not yet filled" rather than malformed; badInput covers values the
+      // number input cannot represent (12e, --5, 12.3.4) which read back as "".
+      var badInput = Boolean(
+        amountInput && amountInput.validity && amountInput.validity.badInput
+      );
+      var invalid = badInput ||
+        (amountText(row) !== "" && !hasValidAmount(row));
       if (amountInput) {
         amountInput.classList.toggle("is-invalid", invalid);
       }
