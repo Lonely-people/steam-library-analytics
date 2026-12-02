@@ -76,10 +76,12 @@ def test_parse_rejects_negative_playtime():
         steam_api.parse_owned_games(payload)
 
 
-def test_private_profile_fixture_has_empty_response():
+def test_private_profile_fixture_maps_to_privacy_error():
     payload = load_fixture("steam_private.json")
-    # An empty response object is a real (rejectable) shape, not an empty library.
-    with pytest.raises(steam_api.SteamResponseError):
+    # Steam answers HTTP 200 with {"response": {}} for a profile whose game
+    # details are private; it must surface as an auth/privacy error so the
+    # UI can guide the user, not as a generic malformed-payload failure.
+    with pytest.raises(steam_api.SteamAuthError):
         steam_api.parse_owned_games(payload)
 
 
@@ -119,6 +121,16 @@ def test_fetch_maps_403_to_auth_error(monkeypatch):
 
     with pytest.raises(steam_api.SteamAuthError):
         steam_api.fetch_owned_games()
+
+
+def test_fetch_maps_401_to_api_key_rejected(monkeypatch):
+    monkeypatch.setattr(steam_api.Config, "STEAM_API_KEY", "mock-secret", raising=False)
+    monkeypatch.setattr(steam_api.Config, "STEAM_ID64", "76561198000000000", raising=False)
+    monkeypatch.setattr(steam_api.requests, "get", lambda *a, **kw: FakeResponse(401, {}))
+
+    with pytest.raises(steam_api.SteamAPIKeyRejectedError) as error:
+        steam_api.fetch_owned_games()
+    assert "mock-secret" not in str(error.value)
 
 
 def test_fetch_maps_timeout_to_network_error(monkeypatch):

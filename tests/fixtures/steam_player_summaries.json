@@ -1,0 +1,19 @@
+{
+  "_fixture_note": "SIMULATED DATA for tests only. This is NOT a real Steam API response and must never be presented as proof of a real login.",
+  "response": {
+    "players": [
+      {
+        "steamid": "76561198000000000",
+        "communityvisibilitystate": 3,
+        "profilestate": 1,
+        "personaname": "TestPlayer",
+        "profileurl": "https://steamcommunity.com/id/testplayer/",
+        "avatar": "https://avatars.steamstatic.com/test_avatar.jpg",
+        "avatarmedium": "https://avatars.steamstatic.com/test_avatar_medium.jpg",
+        "avatarfull": "https://avatars.steamstatic.com/test_avatar_full.jpg",
+        "lastlogoff": 1700000000,
+        "personastate": 1
+      }
+    ]
+  }
+}

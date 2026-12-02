@@ -61,6 +61,8 @@ class SyncResult:
     updated_count: int = 0
     message: str | None = None
     sync_id: int | None = None
+    # Stable failure category for callers: 'privacy' | 'config' | 'other'.
+    error_code: str | None = None
 
 
 def _icon_url(game: OwnedGame) -> str | None:
@@ -123,36 +125,53 @@ def upsert_games(cur, games: Iterable[OwnedGame]) -> tuple[int, int]:
     return created, updated
 
 
-def sync_steam_library() -> SyncResult:
+def sync_steam_library(steam_id64: str | None = None) -> SyncResult:
     """Fetch owned games from Steam and persist them.
 
-    The running log row is committed first so a crash mid-sync still leaves
-    a trace. Game writes then run in their own transaction; on any failure
-    that transaction is rolled back and the log is marked failed in a
-    separate commit, so partial data never survives.
+    ``steam_id64`` comes from the logged-in session when present; otherwise
+    the configured fallback is used. The running log row is committed first
+    so a crash mid-sync still leaves a trace. Game writes then run in their
+    own transaction; on any failure that transaction is rolled back and the
+    log is marked failed in a separate commit, so partial data never
+    survives.
     """
-    sync_id = _record_running_log()
+    try:
+        sync_id = _record_running_log()
+    except psycopg2.Error as exc:
+        # Database unreachable: return a normal failed result so callers
+        # (e.g. the login callback) can show a friendly notice instead of a
+        # 500 error page.
+        message = f"database unavailable ({type(exc).__name__})"
+        logger.error("steam sync: could not open sync log: %s", message)
+        return SyncResult(status="failed", message=message, error_code="other")
 
     try:
-        fetched = steam_api.fetch_owned_games()
+        fetched = steam_api.fetch_owned_games(steam_id64=steam_id64)
     except steam_api.SteamAPIError as exc:
-        _finish_log(sync_id, "failed", 0, exc.message)
+        _safe_finish_log(sync_id, "failed", 0, exc.message)
         logger.warning("steam sync failed: %s", exc.message)
-        return SyncResult(status="failed", message=exc.message, sync_id=sync_id)
+        return SyncResult(
+            status="failed",
+            message=exc.message,
+            sync_id=sync_id,
+            error_code=_classify_sync_error(exc),
+        )
 
-    conn = get_connection()
+    conn = None
     try:
+        conn = get_connection()
         with conn, conn.cursor() as cur:
             created, updated = upsert_games(cur, fetched.games)
     except psycopg2.Error as exc:
         message = f"database write failed ({type(exc).__name__})"
-        _finish_log(sync_id, "failed", 0, message)
+        _safe_finish_log(sync_id, "failed", 0, message)
         logger.error("steam sync db failure: %s", message)
-        return SyncResult(status="failed", message=message, sync_id=sync_id)
+        return SyncResult(status="failed", message=message, sync_id=sync_id, error_code="other")
     finally:
-        conn.close()
+        if conn is not None:
+            conn.close()
 
-    _finish_log(sync_id, "success", len(fetched.games), None)
+    _safe_finish_log(sync_id, "success", len(fetched.games), None)
     return SyncResult(
         status="success",
         fetched_count=len(fetched.games),
@@ -197,3 +216,29 @@ def latest_sync_logs(limit: int = 10) -> list[dict[str, Any]]:
         }
         for r in rows
     ]
+
+
+def _safe_finish_log(
+    sync_id: int, status: str, fetched_count: int, message: str | None
+) -> None:
+    """Best-effort log update: never let a vanished database mask the result."""
+    try:
+        _finish_log(sync_id, status, fetched_count, message)
+    except psycopg2.Error as exc:
+        logger.error("steam sync: could not finalise log: %s", type(exc).__name__)
+
+
+
+def _classify_sync_error(exc: steam_api.SteamAPIError) -> str:
+    """Map an adapter exception to a stable code the UI can translate.
+
+    The mapping uses exception types rather than message text so a wording
+    change in the adapter cannot silently break the user-facing notice.
+    """
+    if isinstance(exc, steam_api.SteamConfigError):
+        return "config"
+    if isinstance(exc, steam_api.SteamAPIKeyRejectedError):
+        return "api_key_rejected"
+    if isinstance(exc, steam_api.SteamAuthError):
+        return "privacy"
+    return "other"

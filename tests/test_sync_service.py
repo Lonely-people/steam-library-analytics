@@ -60,3 +60,41 @@ def test_iso_serialises_timestamp_for_the_browser():
 
 def test_iso_keeps_none_for_running_syncs():
     assert sync_service._iso(None) is None
+
+
+def test_sync_returns_failed_when_database_unreachable(monkeypatch):
+    """A dead database must yield a failed result, not an exception, so the
+    login callback can show a friendly notice instead of a 500 page."""
+    import psycopg2
+
+    def boom():
+        raise psycopg2.OperationalError("connection refused")
+
+    monkeypatch.setattr(sync_service, "_record_running_log", boom)
+
+    result = sync_service.sync_steam_library(steam_id64="76561198000000000")
+    assert result.status == "failed"
+    assert result.error_code == "other"
+
+
+def test_sync_returns_failed_when_connection_fails_midway(monkeypatch):
+    """The second get_connection (after the Steam fetch) must also be safe."""
+    import psycopg2
+
+    def dead_connection():
+        raise psycopg2.OperationalError("tunnel dropped")
+
+    monkeypatch.setattr(sync_service, "_record_running_log", lambda: 1)
+    monkeypatch.setattr(sync_service, "_safe_finish_log", lambda *a: None)
+    monkeypatch.setattr(
+        sync_service.steam_api,
+        "fetch_owned_games",
+        lambda steam_id64=None: type(
+            "F", (), {"games": [], "steam_reported_count": 0}
+        )(),
+    )
+    monkeypatch.setattr(sync_service, "get_connection", dead_connection)
+
+    result = sync_service.sync_steam_library(steam_id64="76561198000000000")
+    assert result.status == "failed"
+    assert result.error_code == "other"

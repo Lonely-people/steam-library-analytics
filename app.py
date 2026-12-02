@@ -2,10 +2,18 @@
 
 from flask import Flask, jsonify
 
+from config import Config, resolve_secret_key
+
 
 def create_app() -> Flask:
     app = Flask(__name__)
+    app.secret_key = resolve_secret_key()
+    app.config.update(
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+    )
 
+    from routes.auth import bp as auth_bp
     from routes.games import bp as games_bp
     from routes.games import register_error_handlers
     from routes.pages import page_bp
@@ -13,6 +21,7 @@ def create_app() -> Flask:
     from routes.purchases import register_error_handlers as register_purchase_handlers
     from routes.statistics import bp as stats_bp
 
+    app.register_blueprint(auth_bp)
     app.register_blueprint(games_bp)
     app.register_blueprint(purchases_bp)
     app.register_blueprint(stats_bp)
@@ -20,9 +29,24 @@ def create_app() -> Flask:
     register_error_handlers(app)
     register_purchase_handlers(app)
 
+    @app.context_processor
+    def inject_steam_user():
+        # Only public profile fields reach templates; never the API key.
+        from flask import session
+
+        user = session.get("steam_user")
+        public = None
+        if user:
+            public = {
+                "persona_name": user.get("persona_name"),
+                "avatar_url": user.get("avatar_url"),
+                "profile_url": user.get("profile_url"),
+            }
+        return {"steam_user": public}
+
     @app.get("/api/health")
     def health():
-        return jsonify({"status": "ok", "phase": "S7"})
+        return jsonify({"status": "ok", "phase": "S10"})
 
     return app
 
@@ -30,8 +54,6 @@ def create_app() -> Flask:
 app = create_app()
 
 if __name__ == "__main__":
-    from config import Config
-
     # Bind to loopback only; this app is for local use.
     app.run(
         host=Config.FLASK_HOST,
