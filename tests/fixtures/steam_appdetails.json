@@ -1,0 +1,32 @@
+{
+  "_fixture_note": "SIMULATED DATA for tests only. This is NOT a real Steam store response and must never be presented as proof of a real enrichment.",
+  "730": {
+    "success": true,
+    "data": {
+      "type": "game",
+      "name": "Counter-Strike 2",
+      "is_free": true,
+      "developers": ["Valve"],
+      "genres": [
+        { "id": "1", "description": "动作" },
+        { "id": "37", "description": "免费开玩" }
+      ]
+    }
+  },
+  "1174180": {
+    "success": true,
+    "data": {
+      "type": "game",
+      "name": "Red Dead Redemption 2",
+      "is_free": false,
+      "developers": ["Rockstar Games"],
+      "genres": [
+        { "id": "1", "description": "动作" },
+        { "id": "25", "description": "冒险" }
+      ]
+    }
+  },
+  "999999": {
+    "success": false
+  }
+}

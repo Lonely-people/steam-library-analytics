@@ -62,6 +62,7 @@ class GameRecord:
     purchase_records_complete: bool
     is_hidden: bool
     purchase_count: int
+    genres: tuple[dict[str, str], ...] = ()
 
 
 _LIST_SELECT = """
@@ -77,8 +78,45 @@ FROM steam.games g
 LEFT JOIN steam.library_entries e ON e.game_id = g.game_id
 """
 
+# Genre lookup is a second query rather than a JSON aggregate: openGauss's
+# json_agg/json_build_object support is not guaranteed across versions, and
+# a failure there would break the whole game list.
+_GENRES_FOR_GAMES_SQL = """
+SELECT gg.game_id, gr.name_zh, gr.name_en, gr.steam_genre_id
+FROM steam.game_genres gg
+JOIN steam.genres gr ON gr.genre_id = gg.genre_id
+WHERE gg.game_id IN ({placeholders})
+ORDER BY gr.name_en
+"""
 
-def _row_to_record(row) -> GameRecord:
+
+def _genres_by_game(game_ids: list[int]) -> dict[int, tuple[dict[str, str], ...]]:
+    if not game_ids:
+        return {}
+    placeholders = ", ".join(["%s"] * len(game_ids))
+    conn = get_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                _GENRES_FOR_GAMES_SQL.format(placeholders=placeholders), tuple(game_ids)
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+
+    grouped: dict[int, list[dict[str, str]]] = {}
+    for game_id, name_zh, name_en, steam_genre_id in rows:
+        grouped.setdefault(game_id, []).append(
+            {
+                "name_zh": name_zh or "",
+                "name_en": name_en or "",
+                "steam_genre_id": steam_genre_id or "",
+            }
+        )
+    return {game_id: tuple(items) for game_id, items in grouped.items()}
+
+
+def _row_to_record(row, genres=()) -> GameRecord:
     return GameRecord(
         game_id=row[0],
         steam_appid=row[1],
@@ -94,6 +132,7 @@ def _row_to_record(row) -> GameRecord:
         purchase_records_complete=row[11],
         is_hidden=row[12],
         purchase_count=row[13],
+        genres=genres,
     )
 
 
@@ -154,7 +193,8 @@ def list_games(
     finally:
         conn.close()
 
-    return [_row_to_record(r) for r in rows], total
+    genres = _genres_by_game([r[0] for r in rows])
+    return [_row_to_record(r, genres.get(r[0], ())) for r in rows], total
 
 
 def get_game(game_id: int) -> GameRecord:
@@ -167,7 +207,8 @@ def get_game(game_id: int) -> GameRecord:
         conn.close()
     if row is None:
         raise GameNotFoundError("game not found")
-    return _row_to_record(row)
+    genres = _genres_by_game([game_id])
+    return _row_to_record(row, genres.get(game_id, ()))
 
 
 def _clean_name(name: Any) -> str:

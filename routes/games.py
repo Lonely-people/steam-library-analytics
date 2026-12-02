@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, session
 
-from services import game_service
+from services import game_service, steam_api
 from services.game_service import GameError
 
 bp = Blueprint("games", __name__, url_prefix="/api")
@@ -36,6 +36,7 @@ def _game_to_dict(game: game_service.GameRecord) -> dict[str, Any]:
         "purchase_records_complete": game.purchase_records_complete,
         "is_hidden": game.is_hidden,
         "purchase_count": game.purchase_count,
+        "genres": list(game.genres),
     }
 
 
@@ -50,6 +51,23 @@ def _as_int(value: Any, default: int) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+# Steam appids fit comfortably in a signed 64-bit column.
+_MAX_APPID = 2**63 - 1
+
+
+def _as_appid(value: Any) -> int | None:
+    """Parse a skip-list appid; reject bools, floats, non-positives, overflow."""
+    if isinstance(value, (bool, float)):
+        return None
+    try:
+        appid = int(value)
+    except (TypeError, ValueError):
+        return None
+    if 1 <= appid <= _MAX_APPID:
+        return appid
+    return None
 
 
 @bp.get("/games")
@@ -133,11 +151,21 @@ def sync_logs():
     return jsonify({"items": game_service.sync_logs(limit=max(1, min(limit, 100)))})
 
 
+def _session_steam_id() -> str | None:
+    """SteamID64 from the logged-in session."""
+    user = session.get("steam_user") or {}
+    return (user.get("steam_id64") or "").strip() or None
+
+
 @bp.post("/steam/sync")
 def trigger_sync():
     from services import sync_service
 
-    result = sync_service.sync_steam_library()
+    steam_id64 = _session_steam_id() or steam_api.configured_steam_id()
+    if not steam_id64:
+        return _error("Steam login or STEAM_ID64 is required", 400)
+
+    result = sync_service.sync_steam_library(steam_id64=steam_id64)
     payload = {
         "status": result.status,
         "fetched_count": result.fetched_count,
@@ -145,8 +173,47 @@ def trigger_sync():
         "updated_count": result.updated_count,
         "message": result.message,
         "sync_id": result.sync_id,
+        "error_code": result.error_code,
     }
     return jsonify(payload), (200 if result.status == "success" else 502)
+
+
+@bp.post("/steam/enrich")
+def enrich_metadata():
+    if not _session_steam_id():
+        return _error("Steam login is required to enrich metadata", 401)
+
+    from services import sync_service
+
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return _error("request body must be a JSON object", 400)
+    limit = _as_int(data.get("limit"), 10)
+    raw_skip = data.get("skip_appids")
+    if raw_skip is None:
+        raw_skip = []
+    if not isinstance(raw_skip, list):
+        return _error("skip_appids must be a list", 400)
+    skip_appids: set[int] = set()
+    for value in raw_skip:
+        appid = _as_appid(value)
+        if appid is not None:
+            skip_appids.add(appid)
+
+    result = sync_service.enrich_steam_metadata(limit=limit, skip_appids=skip_appids)
+    return jsonify(
+        {
+            "processed": result.processed,
+            "enriched": result.enriched,
+            "failed": result.failed,
+            "remaining": result.remaining,
+            "rate_limited": result.rate_limited,
+            "db_error": result.db_error,
+            "skipped_appids": result.skipped_appids or [],
+        }
+    )
 
 
 def register_error_handlers(app) -> None:
