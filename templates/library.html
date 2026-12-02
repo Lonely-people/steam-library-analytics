@@ -2,17 +2,43 @@
 {% block title %}Library{% endblock %}
 
 {% block content %}
+{% if not steam_user %}
+<div id="guest-banner" class="alert alert-info d-flex justify-content-between align-items-start gap-3">
+    <div>
+        <strong data-i18n="guest.title"></strong>
+        <div class="small mt-1" data-i18n="guest.body"></div>
+        <div class="small mt-1" data-i18n="guest.purchases_note"></div>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary btn-sm text-nowrap" href="/auth/steam/login"
+           aria-describedby="steam-shared-library-note" data-i18n="auth.login"></a>
+        <button type="button" id="guest-dismiss" class="btn-close" aria-label="close"></button>
+    </div>
+</div>
+{% endif %}
+
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
         <h1 class="h3 mb-0" data-i18n="library.title"></h1>
         <small id="total-count" class="text-muted"></small>
     </div>
     <div class="d-flex gap-2">
+        <button id="enrich-button" type="button" class="btn btn-outline-primary d-none"
+                data-i18n="library.enrich"></button>
         <button id="sync-button" type="button" class="btn btn-outline-secondary"
                 data-i18n="library.sync"></button>
         <button id="add-button" type="button" class="btn btn-primary"
                 data-i18n="library.add"></button>
     </div>
+</div>
+
+<div id="enrich-progress" class="d-none mb-3">
+    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+        <div id="enrich-bar" class="progress-bar progress-bar-striped progress-bar-animated"
+             style="width: 0%"></div>
+    </div>
+    <small id="enrich-status" class="text-muted d-block mt-1"></small>
+    <small id="enrich-skipped" class="text-muted d-block mt-1"></small>
 </div>
 
 <form id="search-form" class="card card-body mb-3">
@@ -77,6 +103,7 @@
         <thead class="table-light">
         <tr>
             <th data-i18n="col.name"></th>
+            <th data-i18n="col.genres"></th>
             <th data-i18n="col.minutes"></th>
             <th data-i18n="col.acquisition"></th>
             <th data-i18n="col.completion"></th>

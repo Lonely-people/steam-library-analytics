@@ -23,6 +23,20 @@
                 <li class="nav-item"><a class="nav-link" href="/purchases" data-i18n="nav.purchases"></a></li>
                 <li class="nav-item"><a class="nav-link" href="/analytics" data-i18n="nav.analytics"></a></li>
             </ul>
+            <div id="steam-account" class="d-flex align-items-center gap-2 me-2">
+                {% if steam_user %}
+                <span class="steam-account-name text-light small">{{ steam_user.persona_name or "" }}</span>
+                {% if steam_user.avatar_url %}
+                <img id="steam-avatar" class="steam-avatar rounded" alt=""
+                     src="{{ steam_user.avatar_url }}" referrerpolicy="no-referrer">
+                {% endif %}
+                <button id="steam-logout" type="button" class="btn btn-outline-light btn-sm"
+                        data-i18n="auth.logout"></button>
+                {% else %}
+                <a id="steam-login" class="btn btn-outline-light btn-sm" href="/auth/steam/login"
+                   aria-describedby="steam-shared-library-note" data-i18n="auth.login"></a>
+                {% endif %}
+            </div>
             <button id="lang-toggle" class="btn btn-outline-light btn-sm" type="button">
                 <span data-i18n="lang.switch"></span>
             </button>
@@ -31,6 +45,11 @@
 </nav>
 
 <main class="container py-4">
+    {% if not steam_user %}
+    <div id="steam-shared-library-note" class="alert alert-warning small"
+         data-i18n="auth.shared_library_note"></div>
+    {% endif %}
+    <div id="login-notice" class="d-none"></div>
     {% block content %}{% endblock %}
 </main>
 
@@ -38,6 +57,7 @@
 
 <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+<script src="{{ url_for('static', filename='js/account.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

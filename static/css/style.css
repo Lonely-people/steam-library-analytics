@@ -18,3 +18,9 @@ body {
 .modal-backdrop {
     z-index: 1050;
 }
+
+.steam-avatar {
+    width: 28px;
+    height: 28px;
+    object-fit: cover;
+}

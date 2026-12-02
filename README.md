@@ -2,7 +2,7 @@
 
 课程实验三（数据库应用实践）项目。本地 Ubuntu 上运行 Flask，数据存储在华为云 ECS 上的 openGauss。
 
-当前版本：**v1.0 基础版 + v1.1 购买记录批量导入**（S0–S9 均已完成）。
+当前版本：**v1.0 基础版 + v1.1 购买记录批量导入 + v1.2 Steam 登录与元数据补全**（S0–S10）。
 旧版 README 存档为 `docs/README.v1.0-20261130.md`（`docs/` 仅本地保留、不入库，克隆仓库后不会存在）。
 
 ## 1. 运行环境
@@ -27,6 +27,7 @@ uv sync
 # 配置（不要把真实密码提交进 Git）
 cp .env.example .env
 # 编辑 .env：DB_PASSWORD，以及 Steam 同步需要的 STEAM_API_KEY / STEAM_ID64
+# 另需 FLASK_SECRET_KEY（可用：uv run python -c "import secrets; print(secrets.token_hex(32))"）
 ```
 
 ### 2.1 建立数据库连接
@@ -68,16 +69,24 @@ uv run python app.py
 
 | 页面 | 能力 |
 |---|---|
-| 游戏库 `/library` | 搜索、按来源/获取方式/通关状态筛选、分页；手动添加游戏；编辑名称/开发商/获取方式/通关状态/进度/消费完整性/隐藏；隐藏或删除；手动触发 Steam 同步 |
-| 购买记录 `/purchases` | 按游戏筛选；新增/编辑/删除购买记录；成本面板（净支出、已退款、记录数、每小时成本）；**批量导入**（见 §4） |
+| 游戏库 `/library` | 搜索、按来源/获取方式/通关状态筛选、分页；手动添加游戏；编辑名称/开发商/获取方式/通关状态/进度/消费完整性/隐藏；隐藏或删除；手动触发 Steam 同步、补全开发商与题材（v1.2） |
+| 购买记录 `/purchases` | 按游戏筛选；新增/编辑/删除购买记录；成本面板（净支出、已退款、记录数、每小时成本）；**批量导入**（见 §5） |
 | 总览 `/dashboard` | 游戏数、总时长、已知消费、未启动率、未通关率、状态待确认数、消费记录不完整数、最近同步状态 |
 | 统计分析 `/analytics` | 题材时长占比、未启动率/未通关率、每小时成本排行（升降序）、付费吃灰榜、零成本游戏、年度消费趋势 |
 
-## 4. 购买记录批量导入（v1.1）
+## 4. Steam 登录与元数据补全（v1.2）
+
+- **登录**：点击导航栏「通过 Steam 登录」，在 Steam 官方页完成授权后回调 `/auth/steam/callback`。应用只使用 Steam **OpenID 2.0** 官方断言确认身份，不接触密码或 Cookie；回调验签成功后把 SteamID64 与公开资料（昵称、头像、个人页）写入会话。
+- **自动同步**：登录成功即调用 `GetOwnedGames` 同步游戏与游玩时长；若个人资料「游戏详情」未公开或 API Key 未配置，会友好提示并**保留本地数据**。
+- **元数据与题材补全**：在游戏库点击「补全开发商与题材」，前端每批约 10 款调用公开商店 `appdetails` 接口，补全 `games.developer`、`games.is_free_to_play` 与 `genres`/`game_genres`，使 `/analytics` 题材饼图出现真实分类。遇到 HTTP 429 立即暂停并提示稍后继续；下架 / 锁区游戏跳过。
+- **边界**：单用户本地库模式（同一数据库先后登录不同账号会合并），无多人隔离；不改动 6 张表结构；不新增 Python 依赖；不引入后台线程/Celery 或定时任务。历史购买金额与日期仍无法从 Steam 获取，需在「购买记录」页导入消费历史。
+- `STEAM_ID64` 不再是登录前置条件，仅作为未登录手动同步与单元测试的兜底。
+
+## 5. 购买记录批量导入（v1.1）
 
 Steam 公共 API 不返回历史订单金额与日期，逐条录入成本高，因此提供导入流水线：**解析 → 预览校对 → 单事务落库**。
 
-### 4.1 支持的输入
+### 5.1 支持的输入
 
 1. **标准模板**：页面内「下载 CSV 模板 / JSON 模板」。CSV 为 UTF-8 with BOM（Excel/LibreOffice 打开中文不乱码）；表头兼容英文规范名与常见中文别名。
 2. **Steam 消费历史网页**：登录 Steam 后打开账户消费历史页，点“加载更多”展开全部记录，`Ctrl+S` 保存为 `.html` 后上传。
@@ -85,7 +94,7 @@ Steam 公共 API 不返回历史订单金额与日期，逐条录入成本高，
 
 > 安全边界：不索取 Steam 密码、不代理登录态 Cookie、不抓取需登录页面、不以商店现价推算历史成交价。
 
-### 4.2 解析与安全规则
+### 5.2 解析与安全规则
 
 - **自动跳过**：Steam 钱包充值、社区市场交易（在预览摘要中计数说明），避免“充值 + 钱包消费”重复计账。
 - **退款**：识别为退款或负金额的条目 → `status = refunded`，金额取绝对值（满足 `paid_amount >= 0`）。
@@ -97,7 +106,7 @@ Steam 公共 API 不返回历史订单金额与日期，逐条录入成本高，
 - **去重**：按 `(game_id, purchase_date, paid_amount, purchase_type, status)` 与库中已有记录及本批次内比对；疑似重复**默认不勾选**，可人工复核后重新勾选。
 - **提交**：单事务写入 `steam.purchases`；任一条校验失败则整批回滚，不会出现“导入一半”。预览中每行默认勾选“标记完整”，可用总开关或将某行关闭；点击“确认导入”时可一并把涉及游戏标记为 `purchase_records_complete = TRUE`。
 
-### 4.3 相关接口
+### 5.3 相关接口
 
 | 方法及路径 | 作用 |
 |---|---|
@@ -105,14 +114,14 @@ Steam 公共 API 不返回历史订单金额与日期，逐条录入成本高，
 | `POST /api/purchases/import/preview` | 接收 `multipart` 文件或 `{"content","source_hint"}`，返回解析、匹配、去重结果，**不写库** |
 | `POST /api/purchases/import/commit` | 接收 `{"items":[...]}`，单事务导入，返回 `{"imported_count","updated_complete_games"}` |
 
-## 5. 测试与验证脚本
+## 6. 测试与验证脚本
 
 ```bash
 uv run pytest              # 单元测试 + 静态一致性检查（页面/接口用例需数据库）
 uv run ruff check .        # 静态检查
 ```
 
-当前基线：`uv run pytest` **144 passed**，`uv run ruff check .` 通过。
+当前基线：`uv run pytest` 在 SSH 隧道连通、真实 openGauss 可访问时全部通过（含需数据库的页面/接口一致性用例）；未连库时仅这两类数据库用例会因连接被拒失败。`uv run ruff check .` 通过。
 
 需要真实数据库的验证脚本（每个都会在结束时清理自己创建的测试数据）：
 
@@ -129,7 +138,7 @@ uv run ruff check .        # 静态检查
 | `tests/purchases_import_check.py` | 导入 HTTP 接口（模板、预览、提交、回滚） |
 | `tests/complete_defaults_check.py` | 记录完整标记的默认与手动路径（新增记录同事务、导入默认勾选、手动改回） |
 
-## 6. 统计口径（摘要）
+## 7. 统计口径（摘要）
 
 完整定义见 `PLAN.md` §7，实现见 `services/stats_service.py`。
 
@@ -137,14 +146,14 @@ uv run ruff check .        # 静态检查
 - **未启动率**：时长 0 的游戏 ÷ 全部可见游戏。
 - **未通关率**：分母只含 `playing`/`completed`/`abandoned`；`unknown`/`not_applicable` 不计入，“状态待确认”单独显示。
 - **题材占比**：多题材游戏的时长按题材数均分，避免重复计数；无题材归“未分类”。
-  > 注意：当前版本**没有题材写入入口**（无接口、无界面），实际数据恒为“未分类”。
+  > v1.2 起可在游戏库点击「补全开发商与题材」，由公开商店 `appdetails` 分批写入题材；补全前仍显示“未分类”。
 - **每小时成本**：仅消费记录完整、净支出 > 0、时长 > 0 的游戏参与；0 时长不参与（不除零）。
 - **年度消费**：按购买日期年份分组，退款金额扣除；范围仅限非隐藏游戏；无日期记录不计入并单独提示。
 - **免费 vs 未知**：没有购买记录 **不等于** 0 元。必须由用户标记 `purchase_records_complete`
   才算已知成本。新增购买记录与批量导入默认勾选“记录完整”（可在保存/导入前取消），
   并可随时在游戏库编辑弹窗中手动修改。
 
-## 7. openGauss 平台差异（写报告时注意）
+## 8. openGauss 平台差异（写报告时注意）
 
 | 现象 | 处理 |
 |---|---|
@@ -152,7 +161,7 @@ uv run ruff check .        # 静态检查
 | 不支持 PostgreSQL 的 `ON CONFLICT` | 改用 `ON DUPLICATE KEY UPDATE`（见 `services/sync_service.py`） |
 | `steam_app` 对 `public` schema 无 CREATE 权限 | 全部对象放入专用 schema `steam` |
 
-## 8. 安全注意
+## 9. 安全注意
 
 - `.env` 已在 `.gitignore` 中；版本控制里只有 `.env.example` 占位符。
 - Flask 只绑定 `127.0.0.1`；数据库端口不向公网开放，仅经 SSH 隧道访问。
@@ -160,7 +169,7 @@ uv run ruff check .        # 静态检查
 - API 错误信息不包含密码或 API Key；已由测试 `test_pages_do_not_leak_credentials` 守护。
 - 导入不接触 Steam 登录凭据；上传内容在内存中解析，不落盘保存。
 
-## 9. 目录结构
+## 10. 目录结构
 
 ```text
 app.py                  启动入口、蓝图注册
@@ -168,17 +177,18 @@ config.py               环境变量配置
 database/db.py          连接、事务、参数化查询
 database/schema.sql     6 张表、约束、索引
 database/SCHEMA.md      E-R 图与设计说明
-routes/                 pages / games / purchases / statistics
-services/               steam_api / sync_service / game_service /
+routes/                 pages / auth / games / purchases / statistics
+services/               steam_api / steam_auth / sync_service / game_service /
                         purchase_service / purchase_import_service / stats_service
 templates/              base + 四个页面
-static/js/              i18n.js（中英字典）+ dashboard / library / purchases / charts
+static/js/              i18n.js（中英字典）+ account（登录态/登出/登录提示）+
+                        dashboard / library / purchases / charts
 static/vendor/          Bootstrap、ECharts（本地化）
 tests/                  单元测试 + 真实库验证脚本 + 模拟样本
 docs/                   本地设计笔记与旧版 README 存档（.gitignore 忽略，不入库）
 ```
 
-## 10. 报告素材清单
+## 11. 报告素材清单
 
 | 材料 | 位置 |
 |---|---|
@@ -187,15 +197,17 @@ docs/                   本地设计笔记与旧版 README 存档（.gitignore �
 | 建表 SQL | `database/schema.sql` |
 | 关键查询（聚合） | `services/stats_service.py` |
 | 界面截图 | 运行 `app.py` 后访问四个页面；中英文各截一次；另截一张导入预览界面 |
-| 测试证据 | 第 5 节各脚本的终端输出 |
-| 平台差异说明 | 本文 §7 |
+| 测试证据 | 第 6 节各脚本的终端输出 |
+| 平台差异说明 | 本文 §8 |
 
-## 11. 已知限制
+## 12. 已知限制
 
 - 购买金额仅支持人民币，不做汇率换算（v1.1 外币需手工折算）；部分退款不支持。
 - 捆绑包识别按商品名称关键词判断 DLC（DLC/Soundtrack/Season Pass/资料片等）；名称不含关键词的扩展内容会被当作独立游戏拆分，由用户在预览中处理。
 - Steam API 不提供历史购买金额与日期，需手工补录或导入用户导出的消费历史；无记录时显示“消费未知”。
 - 导入只解析用户自行保存/粘贴的内容，不支持自动抓取；Steam 页面改版可能导致解析需调整。
 - Steam 同步不保证覆盖所有未玩过的免费游戏；隐私设置可能导致空结果。
-- 题材暂无写入入口，题材统计恒为“未分类”。
+- 题材由商店 `appdetails` 自动补全（v1.2）；商店无详情/限流时该游戏保持“未分类”，不会伪造题材。
+- 商店 `appdetails` 有 IP 频控，补全为手动分批触发，不做后台定时；遇到 429 需稍后继续。
+- 单用户本地库：同一数据库先后登录不同 Steam 账号会合并数据，不做账号隔离。
 - 同步日志中的失败记录会保留，用于追溯。

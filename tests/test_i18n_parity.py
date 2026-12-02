@@ -146,13 +146,69 @@ def test_api_contract_shapes(client):
 
 
 def test_pages_do_not_leak_credentials(client):
-    """No page or API response should carry the configured passwords."""
+    """No page or API response should carry the configured passwords or keys."""
     import config
 
-    secrets = [s for s in (config.Config.DB_PASSWORD, config.Config.STEAM_API_KEY)
-               if s and s != "REPLACE_ME"]
+    secrets = [
+        s
+        for s in (
+            config.Config.DB_PASSWORD,
+            config.Config.STEAM_API_KEY,
+            client.application.secret_key,
+        )
+        if s and s != "REPLACE_ME"
+    ]
     for path in ("/library", "/dashboard", "/purchases", "/analytics",
+                 "/api/auth/me",
                  "/api/stats/overview", "/api/games", "/api/purchases"):
         body = client.get(path).get_data(as_text=True)
         for secret in secrets:
             assert secret not in body, f"secret leaked into {path}"
+
+
+def test_login_and_enrich_ui_wired():
+    """The guest/login/enrich affordances must exist and use i18n keys."""
+    base = (ROOT / "templates" / "base.html").read_text(encoding="utf-8")
+    assert "/auth/steam/login" in base
+    assert 'data-i18n="auth.login"' in base
+    assert 'data-i18n="auth.logout"' in base
+
+    library = (ROOT / "templates" / "library.html").read_text(encoding="utf-8")
+    for key in ("guest.title", "guest.body", "library.enrich", "col.genres"):
+        assert f'data-i18n="{key}"' in library, key
+
+    purchases = (ROOT / "templates" / "purchases.html").read_text(encoding="utf-8")
+    assert "store.steampowered.com/account/history" in purchases
+
+    script = (ROOT / "static" / "js" / "library.js").read_text(encoding="utf-8")
+    assert "/api/steam/enrich" in script
+    assert "steam:auth" in script
+
+    # Notice consumption and sign-out are shared across pages in account.js.
+    account = (ROOT / "static" / "js" / "account.js").read_text(encoding="utf-8")
+    assert "/auth/logout" in account
+    assert "steam-logout" in account
+    assert "/api/auth/me" in account
+    assert "login-notice" in account
+
+
+def test_account_script_loaded_on_every_page(client):
+    """Sign-out lives in the shared navbar, so every page must load it."""
+    for path in ("/library", "/dashboard", "/purchases", "/analytics"):
+        body = client.get(path).get_data(as_text=True)
+        assert "js/account.js" in body, path
+
+
+@pytest.mark.parametrize("path, login_count", [
+    ("/library", 2), ("/dashboard", 1), ("/purchases", 1), ("/analytics", 1),
+])
+def test_shared_library_warning_describes_every_steam_login(client, path, login_count):
+    response = client.get(path)
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert body.count('id="steam-shared-library-note"') == 1
+    assert 'data-i18n="auth.shared_library_note"' in body
+    login_links = re.findall(r'<a\b[^>]*href="/auth/steam/login"[^>]*>', body)
+    assert len(login_links) == login_count
+    for link in login_links:
+        assert 'aria-describedby="steam-shared-library-note"' in link

@@ -17,3 +17,6 @@ secrets/
 
 # Local design notes (not tracked)
 docs/
+
+# Local Claude Code / tooling state (not tracked)
+.claude/

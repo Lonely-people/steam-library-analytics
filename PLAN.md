@@ -520,6 +520,7 @@ steam-library/                     # 当前 lab3/ 目录
 │   ├── css/style.css
 │   └── js/
 │       ├── i18n.js
+│       ├── account.js                # v1.2：全站登出与登录提示
 │       ├── dashboard.js
 │       ├── library.js
 │       ├── purchases.js
@@ -529,6 +530,8 @@ steam-library/                     # 当前 lab3/ 目录
     ├── test_db.py
     ├── test_steam_api.py
     ├── test_steam_auth.py             # v1.2：OpenID 登录 URL/验签/会话用例
+    ├── test_steam_auth_routes.py      # v1.2：登录路由/会话/重定向用例
+    ├── test_steam_enrich.py           # v1.2：appdetails 解析与分批补全用例
     ├── test_sync_service.py
     ├── test_game_service.py
     ├── test_purchase_service.py
@@ -576,7 +579,7 @@ steam-library/                     # 当前 lab3/ 目录
 - [x] S7 已由用户审查通过
 - [x] S8 已由用户审查通过
 - [x] S9（v1.1 扩展）已由用户审查通过，fast-forward 合并入 `main`（`4ca61ed`、`80ecc7c`、`19c1ae9`）
-- [ ] S10（v1.2 扩展，规划中，尚未开发）
+- [ ] S10（v1.2 扩展，实现完成待审查；三个原子任务已逐个提交，尚未整体验收/合并）
 
 > S9 属于 v1.0 课程交付之后的增量功能，在独立 `feature/purchase-import` 分支上完成三个原子任务后合并；不影响 S0–S8 的 v1.0 交付状态。实现与验收记录见下方 §9.1。
 >
@@ -600,7 +603,7 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 
 ### 9.2 S10 Steam OpenID 登录与元数据补全（v1.2）任务拆分
 
-> 状态：**规划中，尚未开发**。以下为待审查的设计口径；用户通过本计划后才在 `feature/steam-openid-login` 上实施。S10 不改动 6 张表结构、不新增 `users` 表或 `user_id` 隔离，不新增 Python 依赖。
+> 状态：**实现完成，待用户整体审查**。以下为设计口径；S10-1 至 S10-3 已在 `feature/steam-openid-login` 上分别提交，但 S10 本身的 `[ ]` 只有在用户明确通过整个阶段后才改为 `[x]` 并合并 `main`。S10 不改动 6 张表结构、不新增 `users` 表或 `user_id` 隔离，不新增 Python 依赖。
 
 **范围目标**：在单用户本地库模式下接入 Steam OpenID 2.0 官方登录；登录后自动同步头像/昵称/游戏库/时长；再通过公开 Store `appdetails` 分批补全开发商、商店免费标记与题材，使 `/analytics` 的题材占比反映真实分类。未登录时保留完整访客浏览与编辑体验。
 
@@ -663,7 +666,7 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 | 安全 | 代码与日志无密钥；数据库无公网不受控暴露 |
 | Git 纪律 | 审查前无暂存/提交；批准后只暂存具体路径，检查 staged stat，commit 原子、可用；无自动 push |
 
-当前自动化测试基线：`uv run pytest` 共 144 项全部通过（含需真实数据库的页面/接口一致性用例），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
+当前自动化测试基线：`uv run pytest` 全部通过（S10 分支共 258 项；其中 2 项页面/接口一致性用例需 SSH 隧道连通真实 openGauss 后运行），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
 
 测试数据至少覆盖：付费游戏、永久免费、免费领取、礼物、消费未知、已退款、未玩、已玩未通关、已通关、无剧情通关概念、多题材等。真实 Steam 连通前先用模拟 JSON 测试，模拟测试和真实同步分别说明。
 
@@ -716,4 +719,4 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 
 S0–S8（v1.0）与 S9（v1.1 购买记录批量导入）均已完成、经用户审查并按原子提交合并入本地 `main`。
 
-**S10（v1.2 Steam OpenID 登录 + Store `appdetails` 元数据/题材补全）尚处于规划阶段（`[ ]`）**：本版 `PLAN.md` 更新已列出范围、边界、原子任务拆解与验证计划，等待用户审查。用户通过本计划后，再于 `feature/steam-openid-login` 分支按 §9.2 的 S10-1 → S10-2 → S10-3 顺序逐项实现、逐项审查与提交。后续若继续开发，需先确认新任务范围并新建对应功能分支；合并与推送仍需用户逐次授权。
+**S10（v1.2 Steam OpenID 登录 + Store `appdetails` 元数据/题材补全）已实现三个原子任务，处于待整体审查状态（`[ ]`）**：S10-1 `Add Steam OpenID login and session handling`、S10-2 `Enrich Steam games with store metadata and genres`、S10-3（访客引导、登录态 UI 与双语）均在 `feature/steam-openid-login` 上提交。用户通过整个功能后，再按 §0.2 将功能分支合并 `main`。后续若继续开发，需先确认新任务范围并新建对应功能分支；合并与推送仍需用户逐次授权。

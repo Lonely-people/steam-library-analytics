@@ -4,6 +4,7 @@
 
   var state = { limit: 20, offset: 0, total: 0, filters: {} };
   var editingId = null;
+  var skippedGames = [];
 
   function t(key, vars) {
     return window.i18n.t(key, vars);
@@ -11,6 +12,10 @@
 
   function qs(id) {
     return document.getElementById(id);
+  }
+
+  function currentLang() {
+    return window.i18n.getLang();
   }
 
   function toast(message, isError) {
@@ -39,7 +44,9 @@
       }).then(function (body) {
         if (!response.ok) {
           var message = body && body.error ? body.error : ("HTTP " + response.status);
-          throw new Error(message);
+          var error = new Error(message);
+          error.code = body && body.error_code;
+          throw error;
         }
         return body;
       });
@@ -121,6 +128,9 @@
     if (game.steam_appid) {
       parts.push("AppID " + game.steam_appid);
     }
+    if (game.developer) {
+      parts.push(game.developer);
+    }
     meta.textContent = parts.join(" · ");
     nameCell.appendChild(meta);
     if (game.is_hidden) {
@@ -130,6 +140,25 @@
       nameCell.appendChild(hidden);
     }
     tr.appendChild(nameCell);
+
+    var genreCell = document.createElement("td");
+    var genres = game.genres || [];
+    if (genres.length) {
+      genres.forEach(function (genre) {
+        var badge = document.createElement("span");
+        badge.className = "badge text-bg-light border me-1";
+        badge.textContent = currentLang() === "en"
+          ? (genre.name_en || genre.name_zh)
+          : (genre.name_zh || genre.name_en);
+        genreCell.appendChild(badge);
+      });
+    } else {
+      var none = document.createElement("span");
+      none.className = "text-muted small";
+      none.textContent = "—";
+      genreCell.appendChild(none);
+    }
+    tr.appendChild(genreCell);
 
     tr.appendChild(cell(minutesLabel(game.play_minutes)));
 
@@ -171,7 +200,7 @@
     if (!body.items.length) {
       var row = document.createElement("tr");
       var td = document.createElement("td");
-      td.colSpan = 7;
+      td.colSpan = 8;
       td.className = "text-center text-muted py-4";
       td.textContent = t("msg.empty");
       row.appendChild(td);
@@ -329,7 +358,9 @@
         load();
       })
       .catch(function (err) {
-        toast(t("msg.sync_fail") + ": " + err.message, true);
+        var message = err.code === "api_key_rejected"
+          ? t("login.error_api_key_rejected") : err.message;
+        toast(t("msg.sync_fail") + ": " + message, true);
       })
       .finally(function () {
         button.disabled = false;
@@ -337,7 +368,151 @@
       });
   }
 
+  function showEnrichButton(visible) {
+    var button = qs("enrich-button");
+    if (button) {
+      button.classList.toggle("d-none", !visible);
+    }
+  }
+
+  function renderSkippedGames() {
+    qs("enrich-skipped").textContent = skippedGames.length ? t("library.enrich_skipped", {
+      count: skippedGames.length,
+      games: skippedGames.map(function (game) {
+        return game.name ? game.name + " (AppID " + game.appid + ")" : "AppID " + game.appid;
+      }).join(", ")
+    }) : "";
+  }
+
+  function showSkippedGames(appids) {
+    skippedGames = appids.map(function (appid) { return { appid: appid, name: "" }; });
+    var currentSkipped = skippedGames;
+    renderSkippedGames();
+    if (!skippedGames.length) return;
+
+    function findNames(offset) {
+      return request("/api/games?source=steam&limit=200&offset=" + offset).then(function (body) {
+        if (skippedGames !== currentSkipped) return;
+        body.items.forEach(function (game) {
+          skippedGames.forEach(function (skipped) {
+            if (game.steam_appid === skipped.appid) skipped.name = game.game_name;
+          });
+        });
+        renderSkippedGames();
+        if (skippedGames.some(function (game) { return !game.name; }) &&
+            offset + body.items.length < body.total && body.items.length) {
+          return findNames(offset + body.items.length);
+        }
+      });
+    }
+    findNames(0).catch(function () { /* AppIDs remain visible if names cannot be loaded. */ });
+  }
+
+  // account.js (loaded on every page) consumes the one-shot notice and
+  // broadcasts the auth state; the enrich button depends on that state,
+  // not on the notice still being present.
+  document.addEventListener("steam:auth", function (event) {
+    showEnrichButton(Boolean(event.detail && event.detail.authenticated));
+  });
+
+  function enrich() {
+    var button = qs("enrich-button");
+    var progress = qs("enrich-progress");
+    var bar = qs("enrich-bar");
+    var status = qs("enrich-status");
+    var skip = [];
+    var enrichedTotal = 0;
+    var processedTotal = 0;
+    var failedTotal = 0;
+    var lastPct = 0;
+
+    skippedGames = [];
+    renderSkippedGames();
+    button.disabled = true;
+    progress.classList.remove("d-none");
+    bar.classList.add("progress-bar-animated");
+    bar.style.width = "0%";
+    status.textContent = t("library.enrich_running");
+
+    function runBatch() {
+      request("/api/steam/enrich", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: 10, skip_appids: skip })
+      }).then(function (body) {
+        enrichedTotal += body.enriched;
+        processedTotal += body.processed;
+        failedTotal += body.failed;
+        var previousSkipCount = skip.length;
+        (body.skipped_appids || []).forEach(function (appid) {
+          if (skip.indexOf(appid) === -1) skip.push(appid);
+        });
+        if (skip.length !== previousSkipCount) showSkippedGames(skip);
+        var remaining = body.remaining;
+        bar.classList.remove("progress-bar-animated");
+
+        if (body.db_error || remaining < 0) {
+          // The database dropped mid-batch; the server told us to stop.
+          // Keep the last real progress instead of faking completion.
+          bar.style.width = lastPct + "%";
+          status.textContent = t("library.enrich_db_error");
+          finish();
+          return;
+        }
+
+        var total = processedTotal + remaining;
+        var pct = total > 0 ? Math.round((processedTotal / total) * 100) : 100;
+        lastPct = pct;
+        bar.style.width = pct + "%";
+        status.textContent = t("library.enrich_status", {
+          done: processedTotal, enriched: enrichedTotal, remaining: remaining
+        });
+
+        if (body.rate_limited) {
+          status.textContent = t("library.enrich_rate_limited");
+          finish();
+          load();
+          return;
+        }
+        if (remaining > 0 && body.processed > 0) {
+          bar.classList.add("progress-bar-animated");
+          runBatch();
+          return;
+        }
+        status.textContent = failedTotal > 0
+          ? t("library.enrich_done_with_failures", { enriched: enrichedTotal, failed: failedTotal })
+          : t("library.enrich_done", { enriched: enrichedTotal });
+        finish();
+        load();
+      }).catch(function (err) {
+        progress.classList.add("d-none");
+        toast(t("msg.error") + ": " + err.message, true);
+        finish();
+        // Earlier batches may already be persisted; show them.
+        if (enrichedTotal > 0) {
+          load();
+        }
+      });
+    }
+
+    function finish() {
+      button.disabled = false;
+    }
+
+    runBatch();
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
+    var dismiss = qs("guest-dismiss");
+    if (dismiss) {
+      dismiss.addEventListener("click", function () {
+        qs("guest-banner").classList.add("d-none");
+      });
+    }
+    if (qs("enrich-button")) {
+      qs("enrich-button").addEventListener("click", enrich);
+    }
+
     qs("search-form").addEventListener("submit", function (event) {
       event.preventDefault();
       state.offset = 0;
@@ -371,6 +546,7 @@
       load();
     });
     document.addEventListener("languagechange", function () {
+      renderSkippedGames();
       load();
     });
     load();
