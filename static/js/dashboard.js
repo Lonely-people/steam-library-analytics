@@ -93,14 +93,6 @@
         : null));
     row.appendChild(tile("dash.unstarted_rate", percent(ov.unstarted_rate),
       ov.unstarted_count + " / " + ov.total_games));
-
-    // PLAN.md §6.1 requires the uncompleted rate on the dashboard. The
-    // denominator is only the games whose status the user actually set;
-    // "status unconfirmed" is reported separately so the rate cannot be
-    // read as covering the whole library.
-    row.appendChild(tile("dash.uncompleted_rate", percent(ov.uncompleted_rate),
-      ov.uncompleted_count + " / " + ov.completion_determined));
-    row.appendChild(tile("dash.status_unknown", String(ov.status_unknown_count)));
   }
 
   function renderSync(logs) {

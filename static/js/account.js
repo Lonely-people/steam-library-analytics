@@ -43,7 +43,10 @@
           return;
         }
         var event = new CustomEvent("steam:auth", {
-          detail: { authenticated: body.authenticated }
+          detail: {
+            authenticated: body.authenticated,
+            configured_fallback: Boolean(body.configured_fallback)
+          }
         });
         document.dispatchEvent(event);
         var notice = body.notice;

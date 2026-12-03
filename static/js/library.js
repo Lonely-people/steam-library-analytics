@@ -58,7 +58,6 @@
       search: qs("filter-search").value.trim(),
       source: qs("filter-source").value,
       acquisition_type: qs("filter-acquisition").value,
-      completion_status: qs("filter-completion").value,
       include_hidden: qs("filter-hidden").checked ? "true" : ""
     };
   }
@@ -89,15 +88,53 @@
       free_to_play: "text-bg-success",
       free_claimed: "text-bg-info",
       gift: "text-bg-warning",
-      unknown: "text-bg-secondary",
-      playing: "text-bg-info",
-      completed: "text-bg-success",
-      abandoned: "text-bg-danger",
-      not_applicable: "text-bg-secondary"
+      unknown: "text-bg-secondary"
     }[value] || "text-bg-secondary";
     span.className = "badge " + tone;
     span.textContent = t(prefix + "." + value);
     return span;
+  }
+
+  function renderAchievementCell(game) {
+    var td = document.createElement("td");
+    if (
+      game.source === "manual" ||
+      game.achievements_total === null ||
+      game.achievements_total === undefined
+    ) {
+      var dash = document.createElement("span");
+      dash.className = "text-muted";
+      dash.textContent = "—";
+      td.appendChild(dash);
+      return td;
+    }
+    if (game.achievements_total === 0) {
+      var none = document.createElement("span");
+      none.className = "badge text-bg-light text-muted border";
+      none.textContent = t("achievements.none");
+      td.appendChild(none);
+      return td;
+    }
+    var unlocked = game.achievements_unlocked || 0;
+    var pct = Math.round((unlocked / game.achievements_total) * 100);
+    var label = document.createElement("div");
+    label.className = "small text-nowrap";
+    label.textContent = unlocked + " / " + game.achievements_total + " (" + pct + "%)";
+    td.appendChild(label);
+
+    var wrap = document.createElement("div");
+    wrap.className = "progress mt-1";
+    wrap.style.height = "4px";
+    var bar = document.createElement("div");
+    bar.className = "progress-bar" + (pct === 100 ? " bg-success" : "");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuenow", String(pct));
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    bar.style.width = pct + "%";
+    wrap.appendChild(bar);
+    td.appendChild(wrap);
+    return td;
   }
 
   function cell(text) {
@@ -166,11 +203,7 @@
     acq.appendChild(statusBadge(game.acquisition_type, "status"));
     tr.appendChild(acq);
 
-    var completion = document.createElement("td");
-    completion.appendChild(statusBadge(game.completion_status, "completion"));
-    tr.appendChild(completion);
-
-    tr.appendChild(cell(game.progress_percent === null ? "—" : game.progress_percent + "%"));
+    tr.appendChild(renderAchievementCell(game));
     tr.appendChild(cell(game.purchase_count === 0 ? t("msg.no_purchase") : String(game.purchase_count)));
 
     var actions = document.createElement("td");
@@ -200,7 +233,7 @@
     if (!body.items.length) {
       var row = document.createElement("tr");
       var td = document.createElement("td");
-      td.colSpan = 8;
+      td.colSpan = 7;
       td.className = "text-center text-muted py-4";
       td.textContent = t("msg.empty");
       row.appendChild(td);
@@ -244,9 +277,6 @@
     qs("field-name").value = game ? game.game_name : "";
     qs("field-developer").value = game && game.developer ? game.developer : "";
     qs("field-acquisition").value = game ? game.acquisition_type : "unknown";
-    qs("field-completion").value = game ? game.completion_status : "unknown";
-    qs("field-progress").value =
-      game && game.progress_percent !== null ? game.progress_percent : "";
     qs("field-records").checked = game ? game.purchase_records_complete : false;
     qs("field-hidden").checked = game ? game.is_hidden : false;
     qs("field-hidden").closest(".form-check").classList.toggle("d-none", !game);
@@ -255,46 +285,11 @@
     modal.show();
   }
 
-  function readProgress() {
-    // Return {value} for a valid whole-number percentage, {value: null} for
-    // an empty field, and {} for input that must not be submitted. parseInt
-    // would silently truncate 50.5 to 50, and a non-numeric value would turn
-    // into NaN -> JSON null and wipe a stored progress, so validate first.
-    var input = qs("field-progress");
-    // A number input reports invalid text (e.g. "12e", "--5") as an empty
-    // value with validity.badInput set; treating that as blank would clear
-    // the stored progress the user never meant to touch.
-    if (input.validity && input.validity.badInput) {
-      return {};
-    }
-    var raw = input.value.trim();
-    if (raw === "") {
-      return { value: null };
-    }
-    if (!/^\d+$/.test(raw)) {
-      return {};
-    }
-    var value = Number(raw);
-    if (value < 0 || value > 100) {
-      return {};
-    }
-    return { value: value };
-  }
-
   function submitEditor() {
-    var progress = readProgress();
-    if (!("value" in progress)) {
-      var box = qs("editor-error");
-      box.textContent = t("msg.progress_invalid");
-      box.classList.remove("d-none");
-      return;
-    }
     var payload = {
       game_name: qs("field-name").value.trim(),
       developer: qs("field-developer").value.trim() || null,
       acquisition_type: qs("field-acquisition").value,
-      completion_status: qs("field-completion").value,
-      progress_percent: progress.value,
       purchase_records_complete: qs("field-records").checked,
       is_hidden: qs("field-hidden").checked
     };
@@ -368,8 +363,8 @@
       });
   }
 
-  function showEnrichButton(visible) {
-    var button = qs("enrich-button");
+  function toggleButton(id, visible) {
+    var button = qs(id);
     if (button) {
       button.classList.toggle("d-none", !visible);
     }
@@ -409,54 +404,95 @@
   }
 
   // account.js (loaded on every page) consumes the one-shot notice and
-  // broadcasts the auth state; the enrich button depends on that state,
-  // not on the notice still being present.
+  // broadcasts the auth state; enrich requires login, while achievement sync
+  // supports either a logged-in session or a configured fallback SteamID64.
   document.addEventListener("steam:auth", function (event) {
-    showEnrichButton(Boolean(event.detail && event.detail.authenticated));
+    var detail = event.detail || {};
+    var authed = Boolean(detail.authenticated);
+    toggleButton("enrich-button", authed);
+    toggleButton("achievements-button", authed || Boolean(detail.configured_fallback));
   });
 
-  function enrich() {
-    var button = qs("enrich-button");
-    var progress = qs("enrich-progress");
-    var bar = qs("enrich-bar");
-    var status = qs("enrich-status");
+  var batchStatus = {};
+
+  function setBatchStatus(statusId, key, vars, rawText) {
+    var el = qs(statusId);
+    if (key) {
+      batchStatus[statusId] = { key: key, vars: vars || {} };
+      if (el) el.textContent = t(key, vars);
+    } else {
+      delete batchStatus[statusId];
+      if (el) el.textContent = rawText || "";
+    }
+  }
+
+  function refreshBatchStatuses() {
+    Object.keys(batchStatus).forEach(function (statusId) {
+      var entry = batchStatus[statusId];
+      var el = qs(statusId);
+      if (el) el.textContent = t(entry.key, entry.vars);
+    });
+  }
+
+  function syncErrorDisplay(code, fallbackMessage) {
+    var map = {
+      privacy: "login.error_privacy",
+      config: "login.error_config",
+      api_key_rejected: "login.error_api_key_rejected"
+    };
+    if (map[code]) {
+      return { key: map[code] };
+    }
+    return fallbackMessage ? { raw: fallbackMessage } : { key: "msg.sync_fail" };
+  }
+
+  function runBatchSync(cfg) {
+    var button = qs(cfg.buttonId);
+    var progress = qs(cfg.progressId);
+    var bar = qs(cfg.barId);
     var skip = [];
-    var enrichedTotal = 0;
     var processedTotal = 0;
     var failedTotal = 0;
     var lastPct = 0;
 
-    skippedGames = [];
-    renderSkippedGames();
+    if (cfg.onStart) cfg.onStart();
     button.disabled = true;
     progress.classList.remove("d-none");
     bar.classList.add("progress-bar-animated");
     bar.style.width = "0%";
-    status.textContent = t("library.enrich_running");
+    setBatchStatus(cfg.statusId, cfg.runningKey);
+
+    function finish(reload) {
+      button.disabled = false;
+      if (reload) load();
+    }
 
     function runBatch() {
-      request("/api/steam/enrich", {
+      request(cfg.url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ limit: 10, skip_appids: skip })
       }).then(function (body) {
-        enrichedTotal += body.enriched;
         processedTotal += body.processed;
         failedTotal += body.failed;
-        var previousSkipCount = skip.length;
-        (body.skipped_appids || []).forEach(function (appid) {
-          if (skip.indexOf(appid) === -1) skip.push(appid);
+        var addedSkip = false;
+        (body[cfg.skipKey] || []).forEach(function (appid) {
+          if (skip.indexOf(appid) === -1) {
+            skip.push(appid);
+            addedSkip = true;
+          }
         });
-        if (skip.length !== previousSkipCount) showSkippedGames(skip);
+        if (cfg.onBatch) cfg.onBatch(body, skip, addedSkip);
+
         var remaining = body.remaining;
         bar.classList.remove("progress-bar-animated");
 
         if (body.db_error || remaining < 0) {
-          // The database dropped mid-batch; the server told us to stop.
-          // Keep the last real progress instead of faking completion.
+          // The database dropped mid-batch; keep the last real progress
+          // instead of faking completion.
           bar.style.width = lastPct + "%";
-          status.textContent = t("library.enrich_db_error");
-          finish();
+          setBatchStatus(cfg.statusId, cfg.dbErrorKey);
+          finish(cfg.hasUpdates());
           return;
         }
 
@@ -464,42 +500,119 @@
         var pct = total > 0 ? Math.round((processedTotal / total) * 100) : 100;
         lastPct = pct;
         bar.style.width = pct + "%";
-        status.textContent = t("library.enrich_status", {
-          done: processedTotal, enriched: enrichedTotal, remaining: remaining
-        });
 
         if (body.rate_limited) {
-          status.textContent = t("library.enrich_rate_limited");
-          finish();
-          load();
+          setBatchStatus(cfg.statusId, cfg.rateLimitedKey);
+          finish(cfg.hasUpdates());
           return;
         }
+        if (body.error_code) {
+          var errDisp = syncErrorDisplay(body.error_code, body.message);
+          setBatchStatus(cfg.statusId, errDisp.key, null, errDisp.raw);
+          finish(cfg.hasUpdates());
+          return;
+        }
+
+        var stepDisp = cfg.statusDisplay(processedTotal, remaining);
+        setBatchStatus(cfg.statusId, stepDisp.key, stepDisp.vars);
+
         if (remaining > 0 && body.processed > 0) {
           bar.classList.add("progress-bar-animated");
           runBatch();
           return;
         }
-        status.textContent = failedTotal > 0
-          ? t("library.enrich_done_with_failures", { enriched: enrichedTotal, failed: failedTotal })
-          : t("library.enrich_done", { enriched: enrichedTotal });
-        finish();
-        load();
+
+        var doneDisp = cfg.doneDisplay(failedTotal);
+        setBatchStatus(cfg.statusId, doneDisp.key, doneDisp.vars);
+        finish(true);
       }).catch(function (err) {
         progress.classList.add("d-none");
+        setBatchStatus(cfg.statusId, null, null, "");
         toast(t("msg.error") + ": " + err.message, true);
-        finish();
-        // Earlier batches may already be persisted; show them.
-        if (enrichedTotal > 0) {
-          load();
-        }
+        finish(cfg.hasUpdates());
       });
     }
 
-    function finish() {
-      button.disabled = false;
-    }
-
     runBatch();
+  }
+
+  function syncAchievements() {
+    var updatedTotal = 0;
+    var noneTotal = 0;
+    runBatchSync({
+      buttonId: "achievements-button",
+      progressId: "achievements-progress",
+      barId: "achievements-bar",
+      statusId: "achievements-status",
+      url: "/api/steam/achievements",
+      skipKey: "done_appids",
+      runningKey: "library.achievements_running",
+      dbErrorKey: "library.achievements_db_error",
+      rateLimitedKey: "library.achievements_rate_limited",
+      onBatch: function (body) {
+        updatedTotal += body.updated;
+        noneTotal += body.no_achievements;
+      },
+      hasUpdates: function () { return updatedTotal + noneTotal > 0; },
+      statusDisplay: function (done, remaining) {
+        return {
+          key: "library.achievements_status",
+          vars: { done: done, updated: updatedTotal, none: noneTotal, remaining: remaining }
+        };
+      },
+      doneDisplay: function (failed) {
+        return failed > 0
+          ? {
+            key: "library.achievements_done_with_failures",
+            vars: { updated: updatedTotal, none: noneTotal, failed: failed }
+          }
+          : {
+            key: "library.achievements_done",
+            vars: { updated: updatedTotal, none: noneTotal }
+          };
+      }
+    });
+  }
+
+  function enrich() {
+    var enrichedTotal = 0;
+    runBatchSync({
+      buttonId: "enrich-button",
+      progressId: "enrich-progress",
+      barId: "enrich-bar",
+      statusId: "enrich-status",
+      url: "/api/steam/enrich",
+      skipKey: "skipped_appids",
+      runningKey: "library.enrich_running",
+      dbErrorKey: "library.enrich_db_error",
+      rateLimitedKey: "library.enrich_rate_limited",
+      onStart: function () {
+        skippedGames = [];
+        renderSkippedGames();
+      },
+      onBatch: function (body, skip, addedSkip) {
+        enrichedTotal += body.enriched;
+        if (addedSkip) showSkippedGames(skip);
+      },
+      hasUpdates: function () { return enrichedTotal > 0; },
+      statusDisplay: function (done, remaining) {
+        return {
+          key: "library.enrich_status",
+          vars: { done: done, enriched: enrichedTotal, remaining: remaining }
+        };
+      },
+      doneDisplay: function (failed) {
+        return failed > 0
+          ? {
+            key: "library.enrich_done_with_failures",
+            vars: { enriched: enrichedTotal, failed: failed }
+          }
+          : {
+            key: "library.enrich_done",
+            vars: { enriched: enrichedTotal }
+          };
+      }
+    });
   }
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -508,6 +621,9 @@
       dismiss.addEventListener("click", function () {
         qs("guest-banner").classList.add("d-none");
       });
+    }
+    if (qs("achievements-button")) {
+      qs("achievements-button").addEventListener("click", syncAchievements);
     }
     if (qs("enrich-button")) {
       qs("enrich-button").addEventListener("click", enrich);
@@ -522,12 +638,11 @@
       qs("filter-search").value = "";
       qs("filter-source").value = "";
       qs("filter-acquisition").value = "";
-      qs("filter-completion").value = "";
       qs("filter-hidden").checked = false;
       state.offset = 0;
       load();
     });
-    ["filter-source", "filter-acquisition", "filter-completion", "filter-hidden"]
+    ["filter-source", "filter-acquisition", "filter-hidden"]
       .forEach(function (id) {
         qs(id).addEventListener("change", function () {
           state.offset = 0;
@@ -547,6 +662,7 @@
     });
     document.addEventListener("languagechange", function () {
       renderSkippedGames();
+      refreshBatchStatuses();
       load();
     });
     load();

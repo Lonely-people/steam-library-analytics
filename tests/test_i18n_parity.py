@@ -175,15 +175,31 @@ def test_login_and_enrich_ui_wired():
     assert 'data-i18n="auth.logout"' in base
 
     library = (ROOT / "templates" / "library.html").read_text(encoding="utf-8")
-    for key in ("guest.title", "guest.body", "library.enrich", "col.genres"):
+    for key in (
+        "guest.title",
+        "guest.body",
+        "library.enrich",
+        "library.achievements",
+        "col.genres",
+        "col.achievements",
+    ):
         assert f'data-i18n="{key}"' in library, key
+    for removed in ("filter-completion", "field-completion", "field-progress"):
+        assert removed not in library
 
     purchases = (ROOT / "templates" / "purchases.html").read_text(encoding="utf-8")
     assert "store.steampowered.com/account/history" in purchases
 
     script = (ROOT / "static" / "js" / "library.js").read_text(encoding="utf-8")
     assert "/api/steam/enrich" in script
+    assert "/api/steam/achievements" in script
     assert "steam:auth" in script
+    assert "completion_status" not in script
+    assert "progress_percent" not in script
+
+    dashboard = (ROOT / "static" / "js" / "dashboard.js").read_text(encoding="utf-8")
+    assert "uncompleted_rate" not in dashboard
+    assert "status_unknown" not in dashboard
 
     # Notice consumption and sign-out are shared across pages in account.js.
     account = (ROOT / "static" / "js" / "account.js").read_text(encoding="utf-8")
@@ -191,6 +207,7 @@ def test_login_and_enrich_ui_wired():
     assert "steam-logout" in account
     assert "/api/auth/me" in account
     assert "login-notice" in account
+    assert "configured_fallback" in account
 
 
 def test_account_script_loaded_on_every_page(client):

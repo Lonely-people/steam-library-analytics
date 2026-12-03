@@ -540,6 +540,7 @@ steam-library/                     # 当前 lab3/ 目录
     ├── test_steam_auth.py             # v1.2：OpenID 登录 URL/验签/会话用例
     ├── test_steam_auth_routes.py      # v1.2：登录路由/会话/重定向用例
     ├── test_steam_enrich.py           # v1.2：appdetails 解析与分批补全用例
+    ├── test_steam_achievements.py     # v1.3：GetPlayerAchievements 解析与分批同步用例
     ├── test_sync_service.py
     ├── test_game_service.py
     ├── test_purchase_service.py
@@ -553,6 +554,7 @@ steam-library/                     # 当前 lab3/ 目录
         ├── steam_private.json
         ├── steam_player_summaries.json  # v1.2：SIMULATED 玩家资料
         ├── steam_appdetails.json        # v1.2：SIMULATED 商店详情
+        ├── steam_player_achievements.json  # v1.3：SIMULATED 玩家成就
         └── purchase_import/           # v1.1：SIMULATED 解析样本（CSV/JSON/HTML）
 ```
 
@@ -693,7 +695,7 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 | 安全 | 代码与日志无密钥；数据库无公网不受控暴露 |
 | Git 纪律 | 审查前无暂存/提交；批准后只暂存具体路径，检查 staged stat，commit 原子、可用；无自动 push |
 
-当前自动化测试基线：`uv run pytest` 全部通过（S10 合并基线共 268 项；其中页面/接口一致性用例需 SSH 隧道连通真实 openGauss 后运行），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
+当前自动化测试基线：`uv run pytest` 全部通过（S11 开发基线共 285 项；其中页面/接口一致性用例需 SSH 隧道连通真实 openGauss 后运行），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
 
 测试数据至少覆盖：付费游戏、永久免费、免费领取、礼物、消费未知、已退款、未启动（跳过成就）、有成就、无成就、多题材等。真实 Steam 连通前先用模拟 JSON 测试，模拟测试和真实同步分别说明。
 
