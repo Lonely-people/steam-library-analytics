@@ -72,10 +72,6 @@ CREATE TABLE IF NOT EXISTS steam.library_entries (
     acquisition_type         VARCHAR(16)  NOT NULL DEFAULT 'unknown'
                              CHECK (acquisition_type IN
                                ('unknown', 'paid', 'free_to_play', 'free_claimed', 'gift')),
-    completion_status        VARCHAR(16)  NOT NULL DEFAULT 'unknown'
-                             CHECK (completion_status IN
-                               ('unknown', 'playing', 'completed', 'abandoned', 'not_applicable')),
-    progress_percent         SMALLINT     CHECK (progress_percent BETWEEN 0 AND 100),
     achievements_unlocked    INTEGER,
     achievements_total       INTEGER,
     achievements_synced_at   TIMESTAMP,
@@ -86,12 +82,13 @@ CREATE TABLE IF NOT EXISTS steam.library_entries (
     updated_at               TIMESTAMP    NOT NULL DEFAULT now()
 );
 
--- v1.3 (S11-1): additive achievement columns and invariant constraint.
--- Legacy completion_status / progress_percent remain temporarily so S10 code
--- and tests stay runnable until S11-2 switches all queries and drops them.
+-- v1.3 (S11-2): ensure achievement columns exist and drop legacy manual
+-- completion columns once all backend queries have switched away from them.
 ALTER TABLE steam.library_entries ADD COLUMN IF NOT EXISTS achievements_unlocked INTEGER;
 ALTER TABLE steam.library_entries ADD COLUMN IF NOT EXISTS achievements_total INTEGER;
 ALTER TABLE steam.library_entries ADD COLUMN IF NOT EXISTS achievements_synced_at TIMESTAMP;
+ALTER TABLE steam.library_entries DROP COLUMN IF EXISTS completion_status;
+ALTER TABLE steam.library_entries DROP COLUMN IF EXISTS progress_percent;
 
 ALTER TABLE steam.library_entries DROP CONSTRAINT IF EXISTS library_entries_achievements_ck;
 ALTER TABLE steam.library_entries ADD CONSTRAINT library_entries_achievements_ck
@@ -112,7 +109,6 @@ COMMENT ON COLUMN steam.library_entries.achievements_unlocked IS 'Unlocked Steam
 COMMENT ON COLUMN steam.library_entries.achievements_total IS 'Total Steam achievements; 0 means the Steam app has no achievements';
 COMMENT ON COLUMN steam.library_entries.achievements_synced_at IS 'Timestamp of the latest achievement sync attempt for this entry';
 COMMENT ON COLUMN steam.library_entries.purchase_records_complete IS 'FALSE = cost totals must be labelled incomplete';
-COMMENT ON COLUMN steam.library_entries.progress_percent IS 'Legacy user-maintained column; removed in S11-2 after backend cutover';
 
 -- ---------------------------------------------------------------------------
 -- 5. purchases: many purchase records per library entry

@@ -130,9 +130,10 @@ def test_language_switch_persists():
 
 def test_api_contract_shapes(client):
     overview = client.get("/api/stats/overview").get_json()
-    for field in ("total_games", "total_minutes", "known_spend",
-                  "unstarted_rate", "uncompleted_rate", "status_unknown_count"):
+    for field in ("total_games", "total_minutes", "known_spend", "unstarted_rate"):
         assert field in overview, field
+    assert "uncompleted_rate" not in overview
+    assert "status_unknown_count" not in overview
 
     genres = client.get("/api/stats/genres").get_json()
     assert "items" in genres

@@ -43,12 +43,12 @@ def main() -> int:
         "game_name": f"{PREFIX} Hades",
         "developer": "Supergiant Games",
         "acquisition_type": "paid",
-        "completion_status": "playing",
     })
     body = show("POST /api/games", r)
     assert r.status_code == 201
     game_id = body["game_id"]
     assert body["source"] == "manual" and body["play_minutes"] == 0
+    assert body["achievements_unlocked"] is None and body["achievements_total"] is None
 
     r = client.post("/api/games", json={"game_name": f"{PREFIX} Celeste"})
     body2 = show("POST /api/games (minimal)", r)
@@ -96,20 +96,18 @@ def main() -> int:
     print("\n=== update ===")
     r = client.put(f"/api/games/{game_id}", json={
         "game_name": f"{PREFIX} Hades II",
-        "completion_status": "completed",
-        "progress_percent": 100,
         "purchase_records_complete": True,
+        "achievements_unlocked": 10,
+        "achievements_total": 20,
     })
     body = show("PUT user fields", r)
     assert r.status_code == 200
     assert body["game_name"] == f"{PREFIX} Hades II"
-    assert body["completion_status"] == "completed" and body["progress_percent"] == 100
+    assert body["purchase_records_complete"] is True
+    # achievement counts are Steam-owned and cannot be written via PUT
+    assert body["achievements_unlocked"] is None and body["achievements_total"] is None
     # untouched fields keep their old values
     assert body["acquisition_type"] == "paid" and body["developer"] == "Supergiant Games"
-
-    r = client.put(f"/api/games/{game_id}", json={"progress_percent": 150})
-    show("PUT progress=150", r)
-    assert r.status_code == 400
 
     r = client.put(f"/api/games/{game_id}", json={"steam_appid": 123})
     body = show("PUT attempt to set steam_appid (ignored)", r)

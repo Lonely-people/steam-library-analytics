@@ -89,10 +89,46 @@ def test_rate_computes_percentage():
     assert stats_service._rate(1, 3) == 33.33
 
 
-def test_completed_statuses_exclude_unknown_and_not_applicable():
-    assert set(stats_service._COMPLETED_STATUSES) == {"playing", "completed", "abandoned"}
-    assert "unknown" not in stats_service._COMPLETED_STATUSES
-    assert "not_applicable" not in stats_service._COMPLETED_STATUSES
+def test_overview_removes_completion_metrics(monkeypatch):
+    sql_log: list[str] = []
+
+    class _RowCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, params=None):
+            sql_log.append(sql)
+
+        def fetchone(self):
+            if len(sql_log) == 1:
+                return (5, 120, 1, Decimal("49.00"), 2)
+            return (1,)
+
+    class _Conn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def cursor(self):
+            return _RowCursor()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(stats_service, "get_connection", _Conn)
+    ov = stats_service.overview()
+    assert ov.total_games == 5
+    assert ov.hidden_games == 1
+    assert ov.unstarted_count == 1
+    assert ov.unstarted_rate == 20.0
+    assert not hasattr(ov, "uncompleted_rate")
+    assert not hasattr(ov, "status_unknown_count")
+    assert "completion_status" not in sql_log[0]
 
 
 def test_net_paid_sql_excludes_refunds():

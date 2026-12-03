@@ -1,0 +1,27 @@
+{
+  "_fixture_note": "SIMULATED Steam GetPlayerAchievements payloads for offline tests.",
+  "with_achievements": {
+    "playerstats": {
+      "steamID": "76561198000000000",
+      "gameName": "Sim RPG",
+      "achievements": [
+        {"apiname": "ACH_INTRO", "achieved": 1, "unlocktime": 1700000000},
+        {"apiname": "ACH_BOSS", "achieved": 1, "unlocktime": 1700005000},
+        {"apiname": "ACH_END", "achieved": 0, "unlocktime": 0}
+      ],
+      "success": true
+    }
+  },
+  "no_stats": {
+    "playerstats": {
+      "error": "Requested app has no stats",
+      "success": false
+    }
+  },
+  "private_profile": {
+    "playerstats": {
+      "error": "Profile is not public",
+      "success": false
+    }
+  }
+}

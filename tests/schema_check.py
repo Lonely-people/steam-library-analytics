@@ -85,12 +85,8 @@ def check_constraints(conn) -> int:
         cases = [
             ("negative play_minutes",
              "INSERT INTO steam.library_entries (game_id, play_minutes) VALUES (%s, -5)"),
-            ("progress over 100",
-             "INSERT INTO steam.library_entries (game_id, progress_percent) VALUES (%s, 101)"),
             ("invalid acquisition_type",
              "INSERT INTO steam.library_entries (game_id, acquisition_type) VALUES (%s, 'bogus')"),
-            ("invalid completion_status",
-             "INSERT INTO steam.library_entries (game_id, completion_status) VALUES (%s, 'bogus')"),
             ("negative achievements_unlocked",
              ("INSERT INTO steam.library_entries (game_id, achievements_unlocked, achievements_total) "
               "VALUES (%s, -1, 5)")),

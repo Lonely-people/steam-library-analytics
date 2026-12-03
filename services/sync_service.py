@@ -6,8 +6,8 @@ Design constraints from PLAN.md that this module enforces:
   every game of a sync is written or none of them.
 * A failed or empty upstream result must never delete local rows.
 * Only Steam-owned fields are updated on existing rows; user-maintained
-  fields (acquisition type, completion status, progress, purchases) are
-  preserved.
+  fields (acquisition type, purchases) and separately synced achievement
+  counts are preserved by library sync.
 * Every attempt is recorded in sync_logs, including failures, with no key
   or password in the message.
 """
@@ -79,6 +79,23 @@ class EnrichResult:
     # unreachable; remaining is then -1 and the client must not continue.
     db_error: bool = False
     skipped_appids: list[int] | None = None
+
+
+@dataclass
+class AchievementSyncResult:
+    """Outcome of one Steam achievement-sync batch."""
+
+    processed: int = 0
+    updated: int = 0
+    no_achievements: int = 0
+    failed: int = 0
+    remaining: int = 0
+    rate_limited: bool = False
+    db_error: bool = False
+    error_code: str | None = None
+    message: str | None = None
+    done_appids: list[int] | None = None
+    failed_appids: list[int] | None = None
 
 
 def _icon_url(game: OwnedGame) -> str | None:
@@ -287,20 +304,31 @@ def _skip_clause(skip_appids: set[int]) -> tuple[str, list[int]]:
     return f"  AND g.steam_appid NOT IN ({placeholders})\n", list(skip_appids)
 
 
-def _candidate_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
+def _build_candidate_sql(
+    where_clause: str, order_clause: str, skip_appids: set[int]
+) -> tuple[str, list[int]]:
     skip_sql, params = _skip_clause(skip_appids)
     sql = (
         "SELECT g.game_id, g.steam_appid"
-        + _ENRICH_CANDIDATE_WHERE
+        + where_clause
         + skip_sql
-        + "ORDER BY g.game_id LIMIT %s"
+        + order_clause
+        + " LIMIT %s"
     )
     return sql, params
 
 
-def _remaining_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
+def _build_remaining_sql(where_clause: str, skip_appids: set[int]) -> tuple[str, list[int]]:
     skip_sql, params = _skip_clause(skip_appids)
-    return "SELECT count(*)" + _ENRICH_CANDIDATE_WHERE + skip_sql, params
+    return "SELECT count(*)" + where_clause + skip_sql, params
+
+
+def _candidate_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
+    return _build_candidate_sql(_ENRICH_CANDIDATE_WHERE, "ORDER BY g.game_id", skip_appids)
+
+
+def _remaining_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
+    return _build_remaining_sql(_ENRICH_CANDIDATE_WHERE, skip_appids)
 
 # openGauss has no ON CONFLICT; ON DUPLICATE KEY UPDATE resolves on the
 # unique steam_genre_id column and returns the existing genre_id.
@@ -335,9 +363,8 @@ WHERE NOT EXISTS (
 """
 
 
-def _enrich_candidates(limit: int, skip_appids: set[int]) -> list[tuple[int, int]]:
+def _load_candidates(sql: str, params: list[int], limit: int) -> list[tuple[int, int]]:
     limit = max(1, min(limit, 50))
-    sql, params = _candidate_sql(skip_appids)
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
@@ -347,8 +374,7 @@ def _enrich_candidates(limit: int, skip_appids: set[int]) -> list[tuple[int, int
         conn.close()
 
 
-def _count_remaining(skip_appids: set[int]) -> int:
-    sql, params = _remaining_sql(skip_appids)
+def _count_matching(sql: str, params: list[int]) -> int:
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
@@ -356,6 +382,16 @@ def _count_remaining(skip_appids: set[int]) -> int:
             return int(cur.fetchone()[0])
     finally:
         conn.close()
+
+
+def _enrich_candidates(limit: int, skip_appids: set[int]) -> list[tuple[int, int]]:
+    sql, params = _candidate_sql(skip_appids)
+    return _load_candidates(sql, params, limit)
+
+
+def _count_remaining(skip_appids: set[int]) -> int:
+    sql, params = _remaining_sql(skip_appids)
+    return _count_matching(sql, params)
 
 
 def _pause(seconds: float) -> None:
@@ -475,6 +511,152 @@ def enrich_steam_metadata(
             # The database vanished after the batch; report the state the
             # client must stop on rather than a bogus count.
             logger.error("enrich: could not count remaining: %s", type(exc).__name__)
+            result.remaining = -1
+            result.db_error = True
+    return result
+
+
+# --- Steam achievement sync (v1.3) ----------------------------------------
+
+# Played Steam games that are visible and not already known to have 0
+# achievements; never-launched (play_minutes = 0) and manual games are skipped.
+_ACHIEVEMENT_CANDIDATE_WHERE = """
+FROM steam.games g
+JOIN steam.library_entries e ON e.game_id = g.game_id
+WHERE g.source = 'steam'
+  AND g.steam_appid IS NOT NULL
+  AND COALESCE(e.is_hidden, FALSE) = FALSE
+  AND COALESCE(e.play_minutes, 0) > 0
+  AND COALESCE(e.achievements_total, -1) <> 0
+"""
+
+UPDATE_ACHIEVEMENTS_SQL = """
+UPDATE steam.library_entries
+SET achievements_unlocked = %s,
+    achievements_total = %s,
+    achievements_synced_at = now(),
+    updated_at = now()
+WHERE game_id = %s
+"""
+
+
+def _achievement_candidate_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
+    return _build_candidate_sql(
+        _ACHIEVEMENT_CANDIDATE_WHERE,
+        "ORDER BY e.achievements_synced_at ASC NULLS FIRST, g.game_id",
+        skip_appids,
+    )
+
+
+def _achievement_remaining_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
+    return _build_remaining_sql(_ACHIEVEMENT_CANDIDATE_WHERE, skip_appids)
+
+
+def _achievement_candidates(limit: int, skip_appids: set[int]) -> list[tuple[int, int]]:
+    sql, params = _achievement_candidate_sql(skip_appids)
+    return _load_candidates(sql, params, limit)
+
+
+def _count_achievement_remaining(skip_appids: set[int]) -> int:
+    sql, params = _achievement_remaining_sql(skip_appids)
+    return _count_matching(sql, params)
+
+
+def _apply_player_achievements(
+    game_id: int, achievements: steam_api.PlayerAchievements
+) -> None:
+    """Persist unlocked/total counts for one game in its own transaction."""
+    conn = get_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                UPDATE_ACHIEVEMENTS_SQL,
+                (achievements.unlocked, achievements.total, game_id),
+            )
+    finally:
+        conn.close()
+
+
+def sync_steam_achievements(
+    steam_id64: str | None = None,
+    limit: int = 10,
+    skip_appids: set[int] | None = None,
+    *,
+    pause_seconds: float | None = None,
+) -> AchievementSyncResult:
+    """Fetch Steam achievements for a batch of played Steam games.
+
+    Skips games with ``play_minutes = 0``, manual games, hidden games, and
+    apps already recorded with ``achievements_total = 0``. Each game commits
+    in its own transaction; 429 or auth/config errors stop the batch while
+    keeping already-written counts.
+    """
+    if pause_seconds is None:
+        pause_seconds = APP_DETAILS_PAUSE_SECONDS
+    skipped_input = skip_appids or set()
+    limit = max(1, min(limit, 50))
+    try:
+        candidates = _achievement_candidates(limit, skipped_input)
+    except psycopg2.Error as exc:
+        logger.error("achievements: could not load candidates: %s", type(exc).__name__)
+        return AchievementSyncResult(
+            remaining=-1, db_error=True, done_appids=[], failed_appids=[]
+        )
+
+    result = AchievementSyncResult(done_appids=[], failed_appids=[])
+    for game_id, appid in candidates:
+        try:
+            achievements = steam_api.fetch_player_achievements(
+                appid, steam_id64=steam_id64
+            )
+        except steam_api.SteamRateLimitError:
+            result.rate_limited = True
+            result.error_code = "rate_limited"
+            break
+        except (
+            steam_api.SteamConfigError,
+            steam_api.SteamAPIKeyRejectedError,
+            steam_api.SteamAuthError,
+        ) as exc:
+            result.error_code = _classify_sync_error(exc)
+            result.message = exc.message
+            break
+        except steam_api.SteamAPIError as exc:
+            logger.warning("achievements failed for %s: %s", appid, type(exc).__name__)
+            result.processed += 1
+            result.failed += 1
+            result.done_appids.append(appid)
+            result.failed_appids.append(appid)
+            _pause(pause_seconds)
+            continue
+
+        result.processed += 1
+        try:
+            _apply_player_achievements(game_id, achievements)
+        except psycopg2.Error as exc:
+            logger.error("achievements write failed for %s: %s", appid, type(exc).__name__)
+            result.failed += 1
+            result.done_appids.append(appid)
+            result.failed_appids.append(appid)
+            result.db_error = True
+            break
+
+        result.done_appids.append(appid)
+        if achievements.has_achievements:
+            result.updated += 1
+        else:
+            result.no_achievements += 1
+        _pause(pause_seconds)
+
+    if result.db_error:
+        result.remaining = -1
+    else:
+        try:
+            result.remaining = _count_achievement_remaining(
+                skipped_input | set(result.done_appids)
+            )
+        except psycopg2.Error as exc:
+            logger.error("achievements: could not count remaining: %s", type(exc).__name__)
             result.remaining = -1
             result.db_error = True
     return result

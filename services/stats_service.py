@@ -4,8 +4,6 @@ Definitions used here (not invented in the frontend):
 
 * Library scope = non-hidden games.
 * Unstarted rate = non-hidden games with 0 minutes / all non-hidden games.
-* Uncompleted rate = only games the user explicitly classified; ``unknown``
-  and ``not_applicable`` are excluded from the denominator.
 * Genre share: a multi-genre game's minutes are split evenly across its
   genres so the total is not double counted; no genre means "uncategorised".
 * Cost per hour and the idle-spend figures only include games whose purchase
@@ -31,8 +29,6 @@ _NET_PAID_SQL = (
     "FROM steam.purchases p WHERE p.library_id = e.library_id), 0)"
 )
 
-_COMPLETED_STATUSES = ("playing", "completed", "abandoned")
-
 
 def _money(value: Any) -> str:
     # Money is displayed, so half-up matches what users expect; Python's
@@ -54,10 +50,6 @@ class Overview:
     incomplete_cost_games: int
     unstarted_count: int
     unstarted_rate: float | None
-    completion_determined: int
-    uncompleted_count: int
-    uncompleted_rate: float | None
-    status_unknown_count: int
     visible_games: int
     hidden_games: int
 
@@ -71,12 +63,6 @@ def overview() -> Overview:
                     count(*) AS visible_games,
                     COALESCE(SUM(COALESCE(e.play_minutes, 0)), 0) AS total_minutes,
                     count(*) FILTER (WHERE COALESCE(e.play_minutes, 0) = 0) AS unstarted,
-                    count(*) FILTER (WHERE e.purchase_records_complete = TRUE) AS complete_games,
-                    count(*) FILTER (WHERE e.completion_status IN
-                        ('playing','completed','abandoned')) AS determined,
-                    count(*) FILTER (WHERE e.completion_status IN
-                        ('playing','abandoned')) AS uncompleted,
-                    count(*) FILTER (WHERE e.completion_status = 'unknown') AS unknown_status,
                     COALESCE(SUM(CASE WHEN e.purchase_records_complete = TRUE THEN
                         (SELECT COALESCE(SUM(CASE WHEN p.status='paid'
                             THEN p.paid_amount ELSE 0 END), 0)
@@ -99,8 +85,7 @@ def overview() -> Overview:
     finally:
         conn.close()
 
-    (visible, total_minutes, unstarted, _complete, determined, uncompleted,
-     unknown_status, known_spend, incomplete) = row
+    visible, total_minutes, unstarted, known_spend, incomplete = row
 
     return Overview(
         total_games=int(visible),
@@ -111,10 +96,6 @@ def overview() -> Overview:
         incomplete_cost_games=int(incomplete),
         unstarted_count=int(unstarted),
         unstarted_rate=_rate(int(unstarted), int(visible)),
-        completion_determined=int(determined),
-        uncompleted_count=int(uncompleted),
-        uncompleted_rate=_rate(int(uncompleted), int(determined)),
-        status_unknown_count=int(unknown_status),
     )
 
 

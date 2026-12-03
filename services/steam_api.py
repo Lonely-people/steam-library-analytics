@@ -16,6 +16,9 @@ from config import Config
 
 STEAM_OWNED_GAMES_URL = "https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/"
 STEAM_PLAYER_SUMMARIES_URL = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/"
+STEAM_PLAYER_ACHIEVEMENTS_URL = (
+    "https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/"
+)
 STEAM_APP_DETAILS_URL = "https://store.steampowered.com/api/appdetails"
 
 # Steam returns 403 for a private profile and also for a key without access.
@@ -136,6 +139,16 @@ class AppDetails:
     is_free_to_play: bool | None
     genres: list[StoreGenre]
     available: bool = True
+
+
+@dataclass(frozen=True)
+class PlayerAchievements:
+    """Achievement progress for one Steam app; total == 0 means no achievements."""
+
+    appid: int
+    unlocked: int
+    total: int
+    has_achievements: bool = True
 
 
 def _resolved_steam_id(steam_id64: str | None) -> str:
@@ -547,3 +560,120 @@ def _fetch_app_details_json(appid: int, language: str, timeout: int) -> Any:
         return response.json()
     except ValueError as exc:
         raise SteamResponseError("Store returned a non-JSON body") from exc
+
+
+def parse_player_achievements(appid: int, payload: Any) -> PlayerAchievements:
+    """Parse a GetPlayerAchievements JSON payload into unlocked/total counts.
+
+    Steam reports apps without achievements as ``success: false`` with
+    ``error: "Requested app has no stats"``, or as ``success: true`` with no
+    ``achievements`` list. Those become ``has_achievements=False`` (0 / 0).
+    """
+    if not isinstance(payload, dict):
+        raise SteamResponseError("Steam achievements response is not a JSON object")
+    playerstats = payload.get("playerstats")
+    if not isinstance(playerstats, dict):
+        raise SteamResponseError("Steam achievements response is missing 'playerstats'")
+
+    if not playerstats.get("success"):
+        error_text = str(playerstats.get("error") or "").strip()
+        lowered = error_text.lower()
+        if "profile is not public" in lowered or "private" in lowered:
+            raise SteamAuthError(
+                "Steam denied access; check the profile's game-details privacy"
+            )
+        if "no stats" in lowered:
+            return PlayerAchievements(
+                appid=appid, unlocked=0, total=0, has_achievements=False
+            )
+        raise SteamResponseError(
+            f"Steam achievements request failed for app {appid}: {error_text or 'unknown error'}"
+        )
+
+    raw_achievements = playerstats.get("achievements")
+    if raw_achievements is None:
+        return PlayerAchievements(
+            appid=appid, unlocked=0, total=0, has_achievements=False
+        )
+    if not isinstance(raw_achievements, list):
+        raise SteamResponseError("Steam 'achievements' field is not a list")
+
+    unlocked = 0
+    for entry in raw_achievements:
+        if not isinstance(entry, dict):
+            raise SteamResponseError("Steam achievement entry is not an object")
+        achieved = entry.get("achieved", 0)
+        if isinstance(achieved, bool):
+            unlocked += int(achieved)
+        elif isinstance(achieved, int) and achieved in (0, 1):
+            unlocked += achieved
+        else:
+            raise SteamResponseError("Steam achievement 'achieved' field must be 0 or 1")
+
+    total = len(raw_achievements)
+    return PlayerAchievements(
+        appid=appid,
+        unlocked=unlocked,
+        total=total,
+        has_achievements=total > 0,
+    )
+
+
+def fetch_player_achievements(
+    appid: int,
+    steam_id64: str | None = None,
+    timeout: int | None = None,
+) -> PlayerAchievements:
+    """Fetch player achievement counts for a single Steam appid."""
+    _ensure_configured(steam_id64)
+    effective_timeout = timeout or Config.STEAM_HTTP_TIMEOUT
+
+    try:
+        response = requests.get(
+            STEAM_PLAYER_ACHIEVEMENTS_URL,
+            params={
+                "key": Config.STEAM_API_KEY,
+                "steamid": _resolved_steam_id(steam_id64),
+                "appid": str(appid),
+                "format": "json",
+            },
+            timeout=effective_timeout,
+        )
+    except requests.Timeout as exc:
+        raise SteamNetworkError("Steam request timed out") from exc
+    except requests.RequestException as exc:
+        raise SteamNetworkError(f"Steam request failed ({type(exc).__name__})") from exc
+
+    if response.status_code == 401:
+        raise SteamAPIKeyRejectedError("Steam rejected the API key")
+    if response.status_code == PRIVATE_PROFILE_STATUS:
+        raise SteamAuthError(
+            "Steam denied access; check the API key and the profile's game-details privacy"
+        )
+    if response.status_code == 429:
+        raise SteamRateLimitError("Steam achievements rate limit reached")
+
+    body_text = getattr(response, "text", "") or ""
+    if "profile is not public" in body_text.lower():
+        raise SteamAuthError(
+            "Steam denied access; check the profile's game-details privacy"
+        )
+
+    # Steam answers HTTP 400 with JSON playerstats when an app has no stats.
+    if response.status_code == 400:
+        try:
+            payload = response.json()
+        except ValueError as exc:
+            raise SteamAPIError("Steam returned HTTP 400") from exc
+        if isinstance(payload, dict) and isinstance(payload.get("playerstats"), dict):
+            return parse_player_achievements(appid, payload)
+        raise SteamAPIError("Steam returned HTTP 400")
+
+    if response.status_code >= 400:
+        raise SteamAPIError(f"Steam returned HTTP {response.status_code}")
+
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise SteamResponseError("Steam returned a non-JSON body") from exc
+    return parse_player_achievements(appid, payload)

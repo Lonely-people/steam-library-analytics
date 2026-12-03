@@ -23,7 +23,6 @@ SOURCE_STEAM = "steam"
 SOURCE_MANUAL = "manual"
 
 ACQUISITION_TYPES = ("unknown", "paid", "free_to_play", "free_claimed", "gift")
-COMPLETION_STATUSES = ("unknown", "playing", "completed", "abandoned", "not_applicable")
 
 
 class GameError(Exception):
@@ -57,8 +56,9 @@ class GameRecord:
     source: str
     play_minutes: int
     acquisition_type: str
-    completion_status: str
-    progress_percent: int | None
+    achievements_unlocked: int | None
+    achievements_total: int | None
+    achievements_synced_at: str | None
     purchase_records_complete: bool
     is_hidden: bool
     purchase_count: int
@@ -69,7 +69,7 @@ _LIST_SELECT = """
 SELECT g.game_id, g.steam_appid, g.game_name, g.developer, g.image_url,
        g.is_free_to_play, g.source,
        COALESCE(e.play_minutes, 0), COALESCE(e.acquisition_type, 'unknown'),
-       COALESCE(e.completion_status, 'unknown'), e.progress_percent,
+       e.achievements_unlocked, e.achievements_total, e.achievements_synced_at,
        COALESCE(e.purchase_records_complete, FALSE),
        COALESCE(e.is_hidden, FALSE),
        COALESCE((SELECT count(*) FROM steam.purchases p
@@ -127,11 +127,12 @@ def _row_to_record(row, genres=()) -> GameRecord:
         source=row[6],
         play_minutes=row[7],
         acquisition_type=row[8],
-        completion_status=row[9],
-        progress_percent=row[10],
-        purchase_records_complete=row[11],
-        is_hidden=row[12],
-        purchase_count=row[13],
+        achievements_unlocked=row[9],
+        achievements_total=row[10],
+        achievements_synced_at=row[11].isoformat() if row[11] is not None else None,
+        purchase_records_complete=row[12],
+        is_hidden=row[13],
+        purchase_count=row[14],
         genres=genres,
     )
 
@@ -141,7 +142,6 @@ def list_games(
     search: str | None = None,
     source: str | None = None,
     acquisition_type: str | None = None,
-    completion_status: str | None = None,
     include_hidden: bool = False,
     limit: int = 50,
     offset: int = 0,
@@ -172,11 +172,6 @@ def list_games(
             raise GameValidationError("invalid acquisition_type filter")
         conditions.append("e.acquisition_type = %s")
         params.append(acquisition_type)
-    if completion_status:
-        if completion_status not in COMPLETION_STATUSES:
-            raise GameValidationError("invalid completion_status filter")
-        conditions.append("e.completion_status = %s")
-        params.append(completion_status)
 
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
 
@@ -240,9 +235,6 @@ def create_game(data: dict[str, Any]) -> GameRecord:
     acquisition = data.get("acquisition_type", "unknown")
     if acquisition not in ACQUISITION_TYPES:
         raise GameValidationError("invalid acquisition_type")
-    completion = data.get("completion_status", "unknown")
-    if completion not in COMPLETION_STATUSES:
-        raise GameValidationError("invalid completion_status")
 
     conn = get_connection()
     try:
@@ -254,30 +246,20 @@ def create_game(data: dict[str, Any]) -> GameRecord:
             )
             game_id = cur.fetchone()[0]
             cur.execute(
-                "INSERT INTO steam.library_entries (game_id, acquisition_type, "
-                "completion_status) VALUES (%s, %s, %s)",
-                (game_id, acquisition, completion),
+                "INSERT INTO steam.library_entries (game_id, acquisition_type) "
+                "VALUES (%s, %s)",
+                (game_id, acquisition),
             )
     finally:
         conn.close()
     return get_game(game_id)
 
 
-def _validate_progress(value: Any) -> int | None:
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise GameValidationError("progress_percent must be an integer or null")
-    if not 0 <= value <= 100:
-        raise GameValidationError("progress_percent must be between 0 and 100")
-    return value
-
-
 def update_game(game_id: int, data: dict[str, Any]) -> GameRecord:
     """Update user-maintained fields only.
 
-    Steam-owned columns (steam_appid, source) are never writable here, and
-    play_minutes is owned by sync.
+    Steam-owned columns (steam_appid, source), play_minutes, and synced
+    achievement counts are never writable here.
     """
     current = get_game(game_id)
 
@@ -289,14 +271,6 @@ def update_game(game_id: int, data: dict[str, Any]) -> GameRecord:
     acquisition = data.get("acquisition_type", current.acquisition_type)
     if acquisition not in ACQUISITION_TYPES:
         raise GameValidationError("invalid acquisition_type")
-    completion = data.get("completion_status", current.completion_status)
-    if completion not in COMPLETION_STATUSES:
-        raise GameValidationError("invalid completion_status")
-    progress = (
-        _validate_progress(data.get("progress_percent"))
-        if "progress_percent" in data
-        else current.progress_percent
-    )
     complete_flag = data.get("purchase_records_complete", current.purchase_records_complete)
     if not isinstance(complete_flag, bool):
         raise GameValidationError("purchase_records_complete must be a boolean")
@@ -316,17 +290,15 @@ def update_game(game_id: int, data: dict[str, Any]) -> GameRecord:
             # covered by an upsert-like guard.
             cur.execute(
                 "UPDATE steam.library_entries SET acquisition_type = %s, "
-                "completion_status = %s, progress_percent = %s, "
                 "purchase_records_complete = %s, is_hidden = %s, "
                 "updated_at = now() WHERE game_id = %s",
-                (acquisition, completion, progress, complete_flag, hidden, game_id),
+                (acquisition, complete_flag, hidden, game_id),
             )
             if cur.rowcount == 0:
                 cur.execute(
                     "INSERT INTO steam.library_entries (game_id, acquisition_type, "
-                    "completion_status, progress_percent, purchase_records_complete, "
-                    "is_hidden) VALUES (%s, %s, %s, %s, %s, %s)",
-                    (game_id, acquisition, completion, progress, complete_flag, hidden),
+                    "purchase_records_complete, is_hidden) VALUES (%s, %s, %s, %s)",
+                    (game_id, acquisition, complete_flag, hidden),
                 )
     finally:
         conn.close()

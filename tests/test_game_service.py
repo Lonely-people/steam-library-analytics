@@ -26,25 +26,18 @@ def test_clean_optional_str_rejects_too_long():
         game_service._clean_optional_str("x" * 11, max_len=10, field="developer")
 
 
-def test_validate_progress_bounds():
-    assert game_service._validate_progress(None) is None
-    assert game_service._validate_progress(0) == 0
-    assert game_service._validate_progress(100) == 100
-    for bad in (-1, 101, True, "50", 12.5):
-        with pytest.raises(game_service.GameValidationError):
-            game_service._validate_progress(bad)
-
-
 def test_enum_constants_match_schema_checks():
     assert set(game_service.ACQUISITION_TYPES) == {
         "unknown", "paid", "free_to_play", "free_claimed", "gift",
     }
-    assert set(game_service.COMPLETION_STATUSES) == {
-        "unknown", "playing", "completed", "abandoned", "not_applicable",
-    }
+    assert not hasattr(game_service, "COMPLETION_STATUSES")
 
 
 def test_list_select_joins_entries_and_counts_purchases():
     sql = game_service._LIST_SELECT
     assert "LEFT JOIN steam.library_entries" in sql
+    assert "achievements_unlocked" in sql
+    assert "achievements_total" in sql
+    assert "completion_status" not in sql
+    assert "progress_percent" not in sql
     assert "count(*)" in sql

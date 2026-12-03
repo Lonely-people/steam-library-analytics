@@ -39,11 +39,13 @@ def test_game_upsert_preserves_existing_image_when_new_one_missing():
 
 
 def test_entry_upsert_only_touches_steam_owned_fields():
-    # User-maintained columns must never appear in the sync upsert.
+    # User-maintained and separately synced columns must never be overwritten
+    # by owned-games library sync.
     for column in (
         "acquisition_type",
-        "completion_status",
-        "progress_percent",
+        "achievements_unlocked",
+        "achievements_total",
+        "achievements_synced_at",
         "purchase_records_complete",
         "is_hidden",
     ):

@@ -5,8 +5,8 @@ request) and inspects the database between steps:
 
   1. first sync: rows created, counts match
   2. second sync with changed playtime: no duplicate rows, playtime updated
-  3. user-maintained fields (acquisition type, completion, progress,
-     purchases) survive a re-sync
+  3. user-maintained fields (acquisition type, purchases) and synced
+     achievement counts survive a re-sync
   4. a Steam failure (private profile) leaves every local row untouched and
      writes a failed log entry
 
@@ -32,13 +32,13 @@ APPID_B = 990100002
 
 
 def _fake_fetch(games):
-    def fetch(timeout=None):
+    def fetch(steam_id64=None, timeout=None):
         return OwnedGamesResult(games=games, steam_reported_count=len(games))
 
     return fetch
 
 
-def _fake_fail(timeout=None):
+def _fake_fail(steam_id64=None, timeout=None):
     raise steam_api.SteamAuthError("Steam denied access (simulated failure)")
 
 
@@ -84,12 +84,12 @@ def main() -> int:
     assert r1.status == "success" and r1.created_count == 2, "first sync should create 2"
     assert counts()[:2] == (2, 2)
 
-    print("\n=== step 2: set user-maintained fields ===")
+    print("\n=== step 2: set user-maintained fields and synced achievements ===")
     with transaction() as cur:
         cur.execute(
             "UPDATE steam.library_entries e SET acquisition_type='paid', "
-            "completion_status='playing', progress_percent=42, "
-            "purchase_records_complete=TRUE "
+            "achievements_unlocked=12, achievements_total=30, "
+            "achievements_synced_at=now(), purchase_records_complete=TRUE "
             "FROM steam.games g WHERE g.game_id=e.game_id AND g.steam_appid=%s",
             (APPID_A,),
         )
@@ -99,7 +99,7 @@ def main() -> int:
             "JOIN steam.games g ON g.game_id=e.game_id WHERE g.steam_appid=%s",
             (APPID_A,),
         )
-    print("set acquisition=paid, completion=playing, progress=42, 1 purchase")
+    print("set acquisition=paid, achievements=12/30, 1 purchase")
 
     print("\n=== step 3: second sync with increased playtime ===")
     steam_api.fetch_owned_games = _fake_fetch(
@@ -117,16 +117,16 @@ def main() -> int:
 
     with transaction() as cur:
         cur.execute(
-            "SELECT play_minutes, acquisition_type, completion_status, progress_percent, "
-            "purchase_records_complete FROM steam.library_entries e "
+            "SELECT play_minutes, acquisition_type, achievements_unlocked, "
+            "achievements_total, purchase_records_complete FROM steam.library_entries e "
             "JOIN steam.games g ON g.game_id=e.game_id WHERE g.steam_appid=%s",
             (APPID_A,),
         )
         row = cur.fetchone()
     print(f"game A after re-sync: play={row[0]} acquisition={row[1]} "
-          f"completion={row[2]} progress={row[3]} records_complete={row[4]}")
+          f"achievements={row[2]}/{row[3]} records_complete={row[4]}")
     assert row[0] == 180, "play time should be refreshed"
-    assert row[1:4] == ("paid", "playing", 42), "user fields must be preserved"
+    assert row[1:4] == ("paid", 12, 30), "user and achievement fields must be preserved"
     assert row[4] is True
 
     print("\n=== step 4: failed sync must not delete data ===")

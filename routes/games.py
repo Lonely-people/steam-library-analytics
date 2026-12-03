@@ -31,8 +31,9 @@ def _game_to_dict(game: game_service.GameRecord) -> dict[str, Any]:
         "source": game.source,
         "play_minutes": game.play_minutes,
         "acquisition_type": game.acquisition_type,
-        "completion_status": game.completion_status,
-        "progress_percent": game.progress_percent,
+        "achievements_unlocked": game.achievements_unlocked,
+        "achievements_total": game.achievements_total,
+        "achievements_synced_at": game.achievements_synced_at,
         "purchase_records_complete": game.purchase_records_complete,
         "is_hidden": game.is_hidden,
         "purchase_count": game.purchase_count,
@@ -79,7 +80,6 @@ def list_games():
             search=request.args.get("search"),
             source=request.args.get("source"),
             acquisition_type=request.args.get("acquisition_type"),
-            completion_status=request.args.get("completion_status"),
             include_hidden=_as_bool(request.args.get("include_hidden")),
             limit=limit,
             offset=offset,
@@ -178,6 +178,27 @@ def trigger_sync():
     return jsonify(payload), (200 if result.status == "success" else 502)
 
 
+def _parse_batch_params() -> tuple[int, set[int]] | tuple[None, Any]:
+    """Read {limit, skip_appids} for batch Steam sync endpoints."""
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return None, _error("request body must be a JSON object", 400)
+    limit = _as_int(data.get("limit"), 10)
+    raw_skip = data.get("skip_appids")
+    if raw_skip is None:
+        raw_skip = []
+    if not isinstance(raw_skip, list):
+        return None, _error("skip_appids must be a list", 400)
+    skip_appids: set[int] = set()
+    for value in raw_skip:
+        appid = _as_appid(value)
+        if appid is not None:
+            skip_appids.add(appid)
+    return limit, skip_appids
+
+
 @bp.post("/steam/enrich")
 def enrich_metadata():
     if not _session_steam_id():
@@ -185,24 +206,11 @@ def enrich_metadata():
 
     from services import sync_service
 
-    data = request.get_json(silent=True)
-    if data is None:
-        data = {}
-    if not isinstance(data, dict):
-        return _error("request body must be a JSON object", 400)
-    limit = _as_int(data.get("limit"), 10)
-    raw_skip = data.get("skip_appids")
-    if raw_skip is None:
-        raw_skip = []
-    if not isinstance(raw_skip, list):
-        return _error("skip_appids must be a list", 400)
-    skip_appids: set[int] = set()
-    for value in raw_skip:
-        appid = _as_appid(value)
-        if appid is not None:
-            skip_appids.add(appid)
+    limit, skip_or_err = _parse_batch_params()
+    if limit is None:
+        return skip_or_err
 
-    result = sync_service.enrich_steam_metadata(limit=limit, skip_appids=skip_appids)
+    result = sync_service.enrich_steam_metadata(limit=limit, skip_appids=skip_or_err)
     return jsonify(
         {
             "processed": result.processed,
@@ -212,6 +220,38 @@ def enrich_metadata():
             "rate_limited": result.rate_limited,
             "db_error": result.db_error,
             "skipped_appids": result.skipped_appids or [],
+        }
+    )
+
+
+@bp.post("/steam/achievements")
+def sync_achievements():
+    steam_id64 = _session_steam_id() or steam_api.configured_steam_id()
+    if not steam_id64:
+        return _error("Steam login or STEAM_ID64 is required", 400)
+
+    from services import sync_service
+
+    limit, skip_or_err = _parse_batch_params()
+    if limit is None:
+        return skip_or_err
+
+    result = sync_service.sync_steam_achievements(
+        steam_id64=steam_id64, limit=limit, skip_appids=skip_or_err
+    )
+    return jsonify(
+        {
+            "processed": result.processed,
+            "updated": result.updated,
+            "no_achievements": result.no_achievements,
+            "failed": result.failed,
+            "remaining": result.remaining,
+            "rate_limited": result.rate_limited,
+            "db_error": result.db_error,
+            "error_code": result.error_code,
+            "message": result.message,
+            "done_appids": result.done_appids or [],
+            "failed_appids": result.failed_appids or [],
         }
     )
 
