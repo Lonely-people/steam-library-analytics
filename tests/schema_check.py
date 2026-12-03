@@ -91,6 +91,21 @@ def check_constraints(conn) -> int:
              "INSERT INTO steam.library_entries (game_id, acquisition_type) VALUES (%s, 'bogus')"),
             ("invalid completion_status",
              "INSERT INTO steam.library_entries (game_id, completion_status) VALUES (%s, 'bogus')"),
+            ("negative achievements_unlocked",
+             ("INSERT INTO steam.library_entries (game_id, achievements_unlocked, achievements_total) "
+              "VALUES (%s, -1, 5)")),
+            ("negative achievements_total",
+             ("INSERT INTO steam.library_entries (game_id, achievements_unlocked, achievements_total) "
+              "VALUES (%s, 0, -1)")),
+            ("unlocked > total",
+             ("INSERT INTO steam.library_entries (game_id, achievements_unlocked, achievements_total) "
+              "VALUES (%s, 6, 5)")),
+            ("only unlocked set",
+             ("INSERT INTO steam.library_entries (game_id, achievements_unlocked, achievements_total) "
+              "VALUES (%s, 3, NULL)")),
+            ("only total set",
+             ("INSERT INTO steam.library_entries (game_id, achievements_unlocked, achievements_total) "
+              "VALUES (%s, NULL, 10)")),
             ("negative paid_amount",
              "INSERT INTO steam.purchases (library_id, paid_amount) VALUES (%s, -1)"),
             ("invalid purchase_type",
@@ -160,6 +175,23 @@ def check_constraints(conn) -> int:
             finally:
                 cur.execute("ROLLBACK TO SAVEPOINT ptype")
                 cur.execute("RELEASE SAVEPOINT ptype")
+
+        # Valid achievement pairs: (0, 0) for no-achievement games and unlocked <= total.
+        for unlocked, total in ((0, 0), (3, 10), (10, 10)):
+            cur.execute("SAVEPOINT ach_ok")
+            try:
+                cur.execute(
+                    "UPDATE steam.library_entries SET achievements_unlocked = %s, "
+                    "achievements_total = %s WHERE library_id = %s",
+                    (unlocked, total, library_id),
+                )
+                print(f"  {f'achievements ({unlocked}, {total})':30s} -> accepted (expected)")
+            except Exception as exc:  # noqa: BLE001
+                print(f"  {f'achievements ({unlocked}, {total})':30s} -> {type(exc).__name__} (BAD)")
+                failures += 1
+            finally:
+                cur.execute("ROLLBACK TO SAVEPOINT ach_ok")
+                cur.execute("RELEASE SAVEPOINT ach_ok")
 
         # A date-only value must still be accepted by the day-granularity check.
         cur.execute("SAVEPOINT okday")

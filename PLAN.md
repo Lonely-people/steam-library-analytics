@@ -1,10 +1,10 @@
 # Steam 个人游戏库与游玩成本分析系统 — 开发计划（PLAN.md）
 
-> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入 + **v1.2 Steam OpenID 登录与商店元数据补全**；S0–S10 均已通过用户验收，详见 §9。
+> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入 + v1.2 Steam OpenID 登录与商店元数据补全 + **v1.3 Steam 成就进度替代（S11 开发中）**；S0–S10 均已通过用户验收，详见 §9。
 >
 > 开发方式：单人完成；本地 Ubuntu 22.04 LTS 运行 Flask，远程连接华为云 openGauss。技术栈：Python 3.11 + uv + Flask + psycopg2 + HTML + Bootstrap + JavaScript + ECharts。
 >
-> 数据来源：Steam Web API 为主；v1.2 增加 Steam OpenID 2.0 登录与公共商店 `appdetails` 元数据；真实购买信息仍由用户选择性补充（v1.1 支持导入用户自行导出的 Steam 消费历史）。
+> 数据来源：Steam Web API 为主；v1.2 增加 Steam OpenID 2.0 登录与公共商店 `appdetails` 元数据；v1.3 以 Steam 成就进度（`GetPlayerAchievements`）替代手填通关状态与进度；真实购买信息仍由用户选择性补充（v1.1 支持导入用户自行导出的 Steam 消费历史）。
 >
 > 本文件与同目录 `CLAUDE.md` 配套使用，开发 Agent 必须同时遵守；Git 规则以 `.agents/skills/git-commit-rules/SKILL.md` 原文为准。
 
@@ -73,25 +73,27 @@
 - 购买记录 CRUD：游戏对应多笔购买记录；购买日期、实际支付金额、退款状态、基础游戏/DLC。
 - 免费游戏：区分永久免费、免费领取、礼物、付费、获取方式未知；处理 0 元与“价格未知”的差异。
 - 中英文界面：简体中文与 English，所有导航/按钮/表头/筛选/状态/空状态/错误文案/图表标题和图例可切换，记住语言选择。
-- 统计分析：未启动率、非适用游戏排除后的未通关分析、每小时成本排行榜、付费吃灰榜、年度消费趋势、题材时长占比。
+- 统计分析：未启动率、每小时成本排行榜、付费吃灰榜、年度消费趋势、题材时长占比（v1.3 起移除依赖手填通关状态的“未通关率”与“状态待确认”指标）。
 - 数据库：华为云 openGauss；6 张关系表；主外键、唯一性、非空、默认值、CHECK、索引、参数化 SQL 和事务。
 - 测试与课程报告材料：运行说明、E-R 图、表说明、关键 SQL、真实功能截图、结果分析和个人开发总结。
 
-> **实现状态（当前代码）**：上列各项均已实现；v1.2 通过 Steam OpenID 登录及商店 `appdetails` 自动补全开发商与题材。商店未提供题材的游戏保留“未分类”，手动分类不在本版本范围。
+> **实现状态（当前代码）**：v1.0–v1.2 各项均已实现并通过验收；v1.2 通过 Steam OpenID 登录及商店 `appdetails` 自动补全开发商与题材。商店未提供题材的游戏保留“未分类”，手动分类不在本版本范围。
 >
-> v1.1 另已实现购买记录批量导入（§9 S9），它不改变上述 v1.0 范围；v1.2（S10）增加 Steam 官方登录，属于对 §1.3 “Steam 登录/密码托管不在范围”的**明确修订**（见 §1.3 例外说明）。
+> v1.1 另已实现购买记录批量导入（§9 S9）；v1.2（S10）增加 Steam 官方登录；**v1.3（S11）按用户最新需求修订 §1.3 / §4.2 / §6 / §7，将原有的手填 `completion_status` 与 `progress_percent` 替换为 Steam 成就进度（`GetPlayerAchievements` 分批同步），并同步精简游戏库列表与总览页指标**（见 §1.3 例外说明与 §9.3）。
 
 ### 1.3 明确不在 v1.0 范围
 
 - ~~Steam 登录/密码托管~~（v1.2 修订，见下方例外）、多人账户系统、社交/好友、云部署 Flask。
 - 自动读取真实历史购买金额（Steam 游戏库 API 不提供）、绕过隐私限制。
-- Steam 成就同步、后台定时任务、游玩快照时间序列、复杂推荐算法。
+- ~~Steam 成就同步~~（v1.3 修订，见下方例外）、后台定时任务、游玩快照时间序列、复杂推荐算法。
 - React/Vue、Node.js/npm 构建系统、Redis、Celery、SQLAlchemy/Alembic。
 - 未经批准的网页爬虫、自动抓取 Steam 账号隐私页面。
 
 > 例外（v1.1 扩展，见 §9 S9）：允许用户**自行导出/保存** Steam 消费历史页面或粘贴文本后由后端解析，不涉及登录凭据托管、不发起需要登录的抓取请求；该扩展不改动 6 张表结构，也不新增第三方依赖。
 >
 > 例外（v1.2 扩展，见 §9 S10）：允许通过 **Steam OpenID 2.0** 完成官方登录与身份确认。应用**不接触 Steam 密码、不托管 Cookie、不代理任何需登录的页面请求**；回调仅验签 OpenID 断言并获得 SteamID64，再调用公开 Web API。该扩展**不改动 6 张表结构**、不引入 users 表或 user_id 隔离（单用户模式），不新增 Python 第三方依赖（仅用标准库 + 已安装的 `requests`），也不引入后台线程/Celery。
+>
+> 例外（v1.3 扩展，见 §9.3 S11）：允许通过公开 Web API `ISteamUserStats/GetPlayerAchievements/v1/` 分批同步单款游戏的成就解锁数与总数，替代原 `library_entries` 的手填 `completion_status` 与 `progress_percent`。**保持 6 张核心表数量不变、单用户本地库模式不变、不新增 Python 依赖、不引入后台线程/定时任务**；默认跳过 `play_minutes = 0`（从未启动）的游戏，非 Steam 手动游戏展示 `—`，无成就游戏记为 `0 / 0`（无成就）并在后续批次跳过。
 >
 > 说明：华为云 ECS 上以 Docker 容器运行 openGauss 属于**云端服务部署方式**，不属于本项目 Python 侧的 Docker 依赖；本地开发环境不引入 Docker。
 
@@ -333,7 +335,9 @@ erDiagram
         bigint game_id FK,UK
         bigint play_minutes
         varchar acquisition_type
-        varchar completion_status
+        integer achievements_unlocked
+        integer achievements_total
+        timestamp achievements_synced_at
         boolean purchase_records_complete
         boolean is_hidden
     }
@@ -358,13 +362,12 @@ erDiagram
 1. `games`：`game_id` PK、`steam_appid BIGINT UNIQUE NULL`、`game_name NOT NULL`、`developer`、`image_url`、`is_free_to_play BOOLEAN NULL`（NULL 表示商店分类未知）、`source`（steam/manual）；`steam_appid` 是同步去重键。
 2. `genres`：`genre_id` PK、`steam_genre_id VARCHAR UNIQUE NULL`、`name_zh`、`name_en`；题材双语显示，不复制两套数据。（表结构已建；S10 之前无写入数据的接口或界面，故统计中游戏均为“未分类”；S10 通过商店 `appdetails` 补全题材后，统计将出现真实分类。）
 3. `game_genres`：`game_id`+`genre_id` 联合 PK，均 FK；允许一款游戏有多个题材。
-4. `library_entries`：`library_id` PK、`game_id UNIQUE FK`、`play_minutes BIGINT DEFAULT 0 CHECK >= 0`、`acquisition_type`、`completion_status`、`progress_percent SMALLINT NULL CHECK 0..100`、`purchase_records_complete BOOLEAN DEFAULT FALSE`、`is_hidden BOOLEAN DEFAULT FALSE`、`last_synced_at`。Steam API 不提供统一剧情通关进度，**进度/通关状态由用户维护，不可根据时长推断已通关**。
+4. `library_entries`：`library_id` PK、`game_id UNIQUE FK`、`play_minutes BIGINT DEFAULT 0 CHECK >= 0`、`acquisition_type`、`achievements_unlocked INTEGER NULL`、`achievements_total INTEGER NULL`、`achievements_synced_at TIMESTAMP NULL`（v1.3 起替代原 `completion_status` 与 `progress_percent`；联合 `CHECK` 要求解锁数与总数同为 `NULL` 或均 `>= 0` 且 `achievements_unlocked <= achievements_total`）、`purchase_records_complete BOOLEAN DEFAULT FALSE`、`is_hidden BOOLEAN DEFAULT FALSE`、`last_synced_at`。Steam `GetOwnedGames` 不返回成就进度，由用户触发 `GetPlayerAchievements` 分批同步（跳过 `play_minutes = 0`；无成就游戏记为 `0 / 0`；手动游戏保留 `NULL` 并显示 `—`）。
 5. `purchases`：`purchase_id` PK、`library_id FK`、`purchase_date`（`DATE`，另有 `CHECK (purchase_date = date_trunc('day', purchase_date))` 强制日粒度）、`paid_amount NUMERIC(10,2) CHECK >= 0`、`purchase_type(base/dlc/bundle)`、`status(paid/refunded)`、`notes`；一个游戏可对应多条记录。仅处理人民币、完整退款；部分退款暂不支持。v1.1 批量导入亦沿用该约束（外币需先折算为 CNY）；v1.1 新增 `bundle`，表示“本体+DLC”等捆绑包购买：一笔订单含一个本体与任意个 DLC 时合并为一条捆绑包记录（金额取订单总额）；含多款完整游戏的订单按游戏拆成多条，金额按订单总额平均预填（尾差计入最后一条，合计仍等于总额），用户可在预览中修改。
 6. `sync_logs`：`sync_id` PK、`sync_started_at`、`sync_finished_at`、`status(running/success/failed)`、`fetched_count`、`message`；独立日志表，不强造游戏外键。
 
 枚举值作为稳定英文代码存储，而不是中文界面词：
 - `acquisition_type`: `unknown`, `paid`, `free_to_play`, `free_claimed`, `gift`。
-- `completion_status`: `unknown`, `playing`, `completed`, `abandoned`, `not_applicable`。
 - `purchases.status`: `paid`, `refunded`。
 - `purchase_type`: `base`, `dlc`, `bundle`。
 
@@ -386,7 +389,7 @@ erDiagram
 ### 4.4 自动同步与本地字段冲突
 
 - `GetOwnedGames` 获取 AppID、名称（若开启 appinfo）、游玩分钟数；对已存在 `steam_appid` 使用 Upsert。
-- 同步更新只覆盖 Steam 拥有的字段；保留用户填写的获取方式、通关状态、完成进度和消费记录。
+- 同步更新只覆盖 `GetOwnedGames` 拥有的字段（名称、图标、游玩时长）；保留用户填写的获取方式、消费记录以及已同步的成就进度。
 - 只有 API 成功且返回可验证数据时才提交；失败不覆盖或删除现有库。
 - 对 Steam 数据允许“隐藏”，而非永久删除后下次自动复活；手动游戏可以安全删除或限制删除（如有购买记录先提示）。
 - 采用事务处理批量同步；记录 `sync_logs` 成败，报错中不得包含 API Key 或口令。
@@ -407,6 +410,10 @@ erDiagram
   - **字段覆盖规则**：`games.is_free_to_play` 属商店字段，可随补全刷新；`games.developer` 仅在原值为空时填充，**不覆盖用户已在游戏库手工修改的开发商**（§4.4 保留用户维护字段）。
   - **重复补全**：以“尚无题材关联”作为待补全条件；商店确无题材（下架/无详情）的游戏会在后续手动运行中再次尝试，本批通过响应中的 `skipped_appids` 让前端在当前会话内跳过，不构成无界循环（每批限量 + 429 中止）。
 - **v1.2 登录边界**：仅使用 Steam OpenID 2.0 官方断言做身份确认，应用不接触密码/Cookie；登录成功后由 `GetPlayerSummaries` 取公开昵称与头像，并通过 `GetOwnedGames` 同步游戏库。隐私设置为“游戏详情不公开”时须友好提示并保留本地数据，不得把空结果当作清空依据。
+- **v1.3（S11）成就进度同步边界**：通过 `https://api.steampowered.com/ISteamUserStats/GetPlayerAchievements/v1/` 按单 AppID 分批拉取玩家成就。
+  - **跳过规则**：只选择 `source = 'steam'`、有 `steam_appid`、未隐藏且 `play_minutes > 0` 的游戏；**`play_minutes = 0` 的未启动游戏不发请求**；手动添加游戏（`source = 'manual'`）保留 `NULL` 并显示 `—`。
+  - **无成就游戏**：Steam 返回 `Requested app has no stats`（常见 HTTP 400 + `success: false`）或空成就列表时，写入 `achievements_unlocked = 0`、`achievements_total = 0`、`achievements_synced_at = now()`，前端展示“无成就”，后续自动批次将其排除不再重复查询。
+  - **限流与异常**：遇 HTTP 429 立即中止本批并保留已持久化条目；遇隐私受限（`Profile is not public` / HTTP 403）或 API Key 被拒（401）中止并提示用户；请求节流间隔沿用 `APP_DETAILS_PAUSE_SECONDS`，批间通过 `skip_appids` 避免单次连续运行重复扫描同一批游戏。
 - 测试允许使用本地固定 JSON 样本，但页面/日志必须明确标为“模拟数据”，不得宣称真实 Steam 同步成功。
 
 ## 6. 前后端分层与接口
@@ -415,10 +422,10 @@ erDiagram
 
 | 页面 | 功能 |
 |---|---|
-| Dashboard `/dashboard` | 总游戏数、总游玩时长、已知消费、未启动率、未通关率、状态待确认数、消费记录不完整数、最近一次同步状态 |
-| Library `/library` | 游戏列表、按名称搜索、按来源/获取方式/通关状态筛选、分页、手动添加、编辑（名称、开发商、获取方式、通关状态、进度、消费记录完整性、隐藏）、隐藏/取消隐藏、删除手动游戏、手动同步 Steam |
+| Dashboard `/dashboard` | 总游戏数、总游玩时长、已知消费、未启动率、消费记录不完整数、最近一次同步状态（v1.3 起移除“未通关率”与“状态待确认”） |
+| Library `/library` | 游戏列表、按名称搜索、按来源/获取方式筛选、分页、手动添加、编辑（名称、开发商、获取方式、消费记录完整性、隐藏）、隐藏/取消隐藏、删除手动游戏、手动同步 Steam、分批补全元数据与题材、分批同步成就进度（表格展示“成就进度”列） |
 | Purchases `/purchases` | 按游戏筛选；新增/编辑/删除购买记录；成本面板（净支出、已退款、记录数、每小时成本、是否完整）；v1.1 批量导入（模板下载、Steam 历史解析、预览校对、单事务提交） |
-| Analytics `/analytics` | 题材游玩时长占比、未启动率/未通关率、付费每小时成本排行（可切换升降序）、付费吃灰榜、零成本游戏、年度消费趋势 |
+| Analytics `/analytics` | 题材游玩时长占比、付费每小时成本排行（可切换升降序）、付费吃灰榜、零成本游戏、年度消费趋势 |
 
 路由落点：`/dashboard`、`/analytics` 在 `routes/statistics.py`，`/library` 在 `routes/pages.py`，`/purchases` 在 `routes/purchases.py`。
 
@@ -428,13 +435,14 @@ erDiagram
 
 | 方法及路径 | 作用 |
 |---|---|
-| `GET /api/games` | 游戏列表、分页/搜索/筛选 |
+| `GET /api/games` | 游戏列表、分页/搜索/筛选（v1.3 移除 `completion_status` 过滤，返回成就字段） |
 | `POST /api/games` | 新增手动游戏 |
 | `GET /api/games/<id>` | 获取详情 |
-| `PUT /api/games/<id>` | 修改用户维护字段 |
+| `PUT /api/games/<id>` | 修改用户维护字段（v1.3 移除 `completion_status` 与 `progress_percent`） |
 | `DELETE /api/games/<id>` | 手动游戏删除/Steam 游戏隐藏 |
 | `POST /api/steam/sync` | 用户手动触发 Steam 同步；已登录时优先使用会话中的 SteamID64 |
 | `POST /api/steam/enrich` | v1.2：调用商店 `appdetails` 分批补全开发商与题材，返回处理/补全/失败/剩余/限流标记 |
+| `POST /api/steam/achievements` | v1.3：调用 `GetPlayerAchievements` 分批同步已启动 Steam 游戏的成就解锁数与总数 |
 | `GET /auth/steam/login` | v1.2：生成 nonce 后跳转 Steam OpenID 登录页 |
 | `GET /auth/steam/callback` | v1.2：验证 OpenID 断言，写入会话并自动同步游戏库，返回 `/library` |
 | `POST /auth/logout` | v1.2：清除会话中的 Steam 登录态 |
@@ -461,7 +469,7 @@ erDiagram
 
 1. **游戏库范围**：当前非隐藏的本地游戏库；由 API 可能漏报的免费游戏，不纳入未发现数据。
 2. **未启动率**：`play_minutes = 0` 的非隐藏游戏数 / 非隐藏游戏总数；分母为零时显示“暂无数据”。
-3. **未通关率**：分母只含 `playing` / `completed` / `abandoned` 三种用户已明确状态的游戏，`not_applicable` 与 `unknown` 都不进分母；分子为 `playing` / `abandoned`。`unknown` 另以“状态待确认”数量单独显示。
+3. **成就进度（v1.3）**：`achievements_unlocked / achievements_total`，取代原手填通关状态与完成进度；仅作库内展示，不再计算“未通关率”或“状态待确认”。
 4. **题材时长占比**：多题材游戏的时长按它拥有的题材数量均分，避免总量重复；无题材归“未分类”。
 5. **每小时成本**：`SUM(有效已支付购买额) × 60 / play_minutes`，仅消费记录完整、支出 > 0、时长 > 0 的游戏参与付费排名。按升序最划算、降序最贵。
 6. **年度消费趋势**：按 `purchase_date` 所在年分组、使用有效已支付金额；范围与其余统计一致，仅统计当前非隐藏游戏；仅反映已记录的数据，界面说明“实际账目可能不完整”。
@@ -567,6 +575,7 @@ steam-library/                     # 当前 lab3/ 目录
 | S8 | 中英文完整切换与测试、实验报告材料 | 2h | 双语对应界面、测试记录、报告截图清单 |
 | S9 | **v1.1 扩展**：购买记录批量导入（模板/Steam 导出解析 → 预检去重 → 单事务落库）+ 双语导入 UI | 3h | 解析样本测试与实际导入前后记录比对；重复导入默认不选中；未匹配/外币行受保护；`pytest`/`ruff` 通过 |
 | S10 | **v1.2 扩展**：Steam OpenID 2.0 登录 + 公开 Store `appdetails` 元数据/题材补全 + 访客引导与登录态 UI | 4h | 验签成功/失败/篡改用例、真实 Steam 登录回调与自动同步、分批补全进度与 429 中止、题材图表真实分类、双语完赛 |
+| S11 | **v1.3 扩展**：以 `GetPlayerAchievements` 分批同步的成就进度替代手填通关状态与进度，精简总览与游戏库页 | 3h | 两阶段幂等迁移（实库验证）、分批成就同步/跳过未启动/无成就/429 中止、移除通关状态与旧统计字段、双语界面及全量测试通过 |
 | **合计** | | **16h（v1.0）** | |
 
 - [x] S0 已由用户审查通过
@@ -580,6 +589,7 @@ steam-library/                     # 当前 lab3/ 目录
 - [x] S8 已由用户审查通过
 - [x] S9（v1.1 扩展）已由用户审查通过，fast-forward 合并入 `main`（`4ca61ed`、`80ecc7c`、`19c1ae9`）
 - [x] S10（v1.2 扩展）已通过用户整体验收，用户同意合并至本地 `main`。
+- [ ] S11（v1.3 扩展）成就进度替代通关状态与手填进度（进行中，`feature/achievement-progress`）
 
 > S9 属于 v1.0 课程交付之后的增量功能，在独立 `feature/purchase-import` 分支上完成三个原子任务后合并；不影响 S0–S8 的 v1.0 交付状态。实现与验收记录见下方 §9.1。
 >
@@ -626,6 +636,22 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 - **不新增依赖**：OpenID 仅用标准库（`urllib.parse`、`secrets`、`hmac`/`hashlib` 视需要）与已安装 `requests`。
 - **验证计划**：单元与静态测试无需外网；真实链路需 SSH 隧道 + `STEAM_API_KEY` + 公开的游戏详情隐私设置；无真实 Steam 登录环境时只报告“模拟样本通过”，不得冒充真实登录成功。
 
+### 9.3 S11 Steam 成就进度替代（v1.3）任务拆分
+
+> 状态：**开发中**。在独立 `feature/achievement-progress` 分支上按以下三个原子任务实现、审查和提交，全部通过功能级测试与用户验收后 fast-forward 合并到本地 `main`。
+
+**范围目标**：用 Steam 公开接口 `ISteamUserStats/GetPlayerAchievements/v1/` 的分批同步结果（`achievements_unlocked`、`achievements_total`、`achievements_synced_at`）替代原有的手填 `completion_status` 与 `progress_percent`；游戏库只展示「成就进度」列，总览页移除「未通关率」与「状态待确认」指标。
+
+**非目标**：不支持手工填写/修改成就进度（手动游戏直接展示 `—`）；不请求 `play_minutes = 0`（从未启动）的游戏；不引入新表、新 Python 依赖或后台定时任务。
+
+| 原子任务 | 交付范围 | 验收要点 |
+|---|---|---|
+| S11-1 计划修订与扩展期 Schema 迁移 | `PLAN.md`、`AGENTS.md`、`database/SCHEMA.md`、`database/schema.sql`（幂等 `ADD COLUMN IF NOT EXISTS` 与 `library_entries_achievements_ck` 约束）、`tests/schema_check.py` | 记录 v1.3 变更依据；保持过渡期旧列不中断现有服务；实库 `schema_check.py` 验证新旧约束均拒绝非法数据并接受 `(0,0)` 与部分解锁数据；现有 `pytest` 全部保持通过 |
+| S11-2 后端成就接口、同步与旧字段清理 | `services/steam_api.py`（`PlayerAchievements` 与 `fetch_player_achievements`）、`services/sync_service.py`（`sync_steam_achievements(limit=10)`）、`services/game_service.py`、`services/stats_service.py`、`routes/games.py`（`POST /api/steam/achievements`）、`database/schema.sql`（清理旧列 `DROP COLUMN IF EXISTS`）、相关单元测试、真实库校验脚本与模拟样本（标注 SIMULATED） | 跳过 `play_minutes = 0`、手动、已隐藏和已知 `achievements_total = 0` 的游戏；`Requested app has no stats` 记为 `0 / 0`；HTTP 429 安全中止并保留已写入进度；`Profile is not public`/403/401 中止并报明确错误；`/api/games` 与 `/api/stats/overview` 契约切换并清除旧列；所有后端与实库测试通过 |
+| S11-3 前端界面、双语与功能级验收 | `templates/library.html`、`static/js/library.js`、`static/js/dashboard.js`、`static/js/i18n.js`、`README.md`、`tests/test_i18n_parity.py`、`PLAN.md` 阶段记录 | `/library` 移除通关状态/进度列、筛选框及编辑项，改为“成就进度”列与分批同步按钮/进度条（手动/未启动显示 `—`，无成就显示“无成就”，其余显示 `x / y (p%)`）；`/dashboard` 移除未通关率与状态待确认；中英文对照完整；`pytest` 与 `ruff` 全量通过 |
+
+**迁移安全说明**：为保证每个原子提交自身都可构建、可运行且通过全部测试，数据库采用“先扩后删（Expand-and-Contract）”两步法：`S11-1` 先添加成就列与约束，`S11-2` 在后端 SQL 全部不再引用 `completion_status` 与 `progress_percent` 后再执行 `DROP COLUMN IF EXISTS`。
+
 ### 阶段交付统一模板
 
 ```markdown
@@ -662,13 +688,14 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 | 购买导入（v1.1） | 模板下载；CSV/JSON/Steam HTML/粘贴文本解析；钱包充值、社区市场被跳过；外币行须手工折算；未绑定行不可提交；库内/批内重复默认不勾选；提交单事务且失败整批回滚 |
 | Steam 登录（v1.2，S10） | OpenID 验签成功/篡改拒绝；回调写入会话并自动同步；未登录访客仍可浏览；退出恢复访客视图 |
 | 元数据补全（v1.2，S10） | 开发商/免费标记/题材写入；题材行幂等不重复；429 中止且保留进度；下架游戏跳过；题材图表出现真实分类 |
+| 成就进度替代（v1.3，S11） | 移除通关状态/手填进度及总览未通关率；仅对已启动 Steam 游戏分批拉取成就；`0 / 0` 标为无成就并跳过后续批次；手动游戏显示 `—`；429 中止且保留进度 |
 | 启动/刷新 | `uv run python app.py` 可本地访问 |
 | 安全 | 代码与日志无密钥；数据库无公网不受控暴露 |
 | Git 纪律 | 审查前无暂存/提交；批准后只暂存具体路径，检查 staged stat，commit 原子、可用；无自动 push |
 
-当前自动化测试基线：`uv run pytest` 全部通过（S10 分支共 258 项；其中 2 项页面/接口一致性用例需 SSH 隧道连通真实 openGauss 后运行），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
+当前自动化测试基线：`uv run pytest` 全部通过（S10 合并基线共 268 项；其中页面/接口一致性用例需 SSH 隧道连通真实 openGauss 后运行），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
 
-测试数据至少覆盖：付费游戏、永久免费、免费领取、礼物、消费未知、已退款、未玩、已玩未通关、已通关、无剧情通关概念、多题材等。真实 Steam 连通前先用模拟 JSON 测试，模拟测试和真实同步分别说明。
+测试数据至少覆盖：付费游戏、永久免费、免费领取、礼物、消费未知、已退款、未启动（跳过成就）、有成就、无成就、多题材等。真实 Steam 连通前先用模拟 JSON 测试，模拟测试和真实同步分别说明。
 
 ## 11. 安全与数据完整性约束
 
@@ -719,4 +746,6 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 
 S0–S8（v1.0）与 S9（v1.1 购买记录批量导入）均已完成、经用户审查并按原子提交合并入本地 `main`。
 
-**S10（v1.2 Steam OpenID 登录 + Store `appdetails` 元数据/题材补全）已通过用户整体验收（`[x]`）**：三个原子任务已在 `feature/steam-openid-login` 上提交，用户同意按 §0.2 合并到本地 `main`。后续开发需先确认任务范围；推送仍需单独授权。
+**S10（v1.2 Steam OpenID 登录 + Store `appdetails` 元数据/题材补全）已通过用户整体验收（`[x]`）**：三个原子任务已在 `feature/steam-openid-login` 上提交，用户同意按 §0.2 合并到本地 `main`。
+
+**当前在 `feature/achievement-progress` 分支按原子任务推进 S11（v1.3 成就进度替代）**；每步完成后停止交审，经批准再原子提交，全部通过后再合并到本地 `main`；推送仍需单独授权。

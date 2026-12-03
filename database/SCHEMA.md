@@ -42,8 +42,9 @@ erDiagram
         bigint game_id FK,UK
         bigint play_minutes
         varchar acquisition_type
-        varchar completion_status
-        smallint progress_percent
+        integer achievements_unlocked
+        integer achievements_total
+        timestamp achievements_synced_at
         boolean purchase_records_complete
         boolean is_hidden
         timestamp last_synced_at
@@ -93,8 +94,7 @@ erDiagram
 | library_entries | `game_id` UNIQUE（一游戏一条拥有记录） | UNIQUE |
 | library_entries | `play_minutes >= 0` | CHECK |
 | library_entries | `acquisition_type IN (unknown, paid, free_to_play, free_claimed, gift)` | CHECK |
-| library_entries | `completion_status IN (unknown, playing, completed, abandoned, not_applicable)` | CHECK |
-| library_entries | `progress_percent BETWEEN 0 AND 100`（可空） | CHECK |
+| library_entries | `achievements_unlocked` / `achievements_total` 同为 NULL，或均为非负整数且 `achievements_unlocked <= achievements_total` | CHECK（`library_entries_achievements_ck`） |
 | purchases | `paid_amount >= 0` | CHECK |
 | purchases | `purchase_type IN ('base','dlc','bundle')` | CHECK |
 | purchases | `status IN ('paid','refunded')` | CHECK |
@@ -122,4 +122,4 @@ erDiagram
 - `purchase_records_complete` 默认 `FALSE`；未标完整前不得当作"全部支出"。
 - 无购买记录 **不等于** 0 元，不能进入付费成本排行。
 - 退款记录保留但排除出净支出计算。
-- `progress_percent` / `completion_status` 由用户维护，**不得由游玩时长推断**。
+- v1.3（S11）起以 Steam 成就进度（`achievements_unlocked` / `achievements_total` / `achievements_synced_at`）替代原有的手填 `completion_status` 与 `progress_percent`：`(NULL, NULL)` 表示未同步或手动游戏，`(0, 0)` 表示 Steam 明确无成就。两阶段迁移中 `S11-1` 先新增成就列并保留旧列，待 `S11-2` 完成后端代码切换后再删除旧列。
