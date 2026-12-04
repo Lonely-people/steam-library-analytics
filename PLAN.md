@@ -1,6 +1,6 @@
 # Steam 个人游戏库与游玩成本分析系统 — 开发计划（PLAN.md）
 
-> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入 + v1.2 Steam OpenID 登录与商店元数据补全 + **v1.3 Steam 成就进度替代**；S0–S11 均已通过用户验收，详见 §9。
+> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入 + v1.2 Steam OpenID 登录与商店元数据补全 + v1.3 Steam 成就进度替代 + **v1.4 获取方式便捷填充与自动推导**；S0–S11 均已通过用户验收，S12 详见 §9.4。
 >
 > 开发方式：单人完成；本地 Ubuntu 22.04 LTS 运行 Flask，远程连接华为云 openGauss。技术栈：Python 3.11 + uv + Flask + psycopg2 + HTML + Bootstrap + JavaScript + ECharts。
 >
@@ -79,7 +79,7 @@
 
 > **实现状态（当前代码）**：v1.0–v1.2 各项均已实现并通过验收；v1.2 通过 Steam OpenID 登录及商店 `appdetails` 自动补全开发商与题材。商店未提供题材的游戏保留“未分类”，手动分类不在本版本范围。
 >
-> v1.1 另已实现购买记录批量导入（§9 S9）；v1.2（S10）增加 Steam 官方登录；**v1.3（S11）按用户最新需求修订 §1.3 / §4.2 / §6 / §7，将原有的手填 `completion_status` 与 `progress_percent` 替换为 Steam 成就进度（`GetPlayerAchievements` 分批同步），并同步精简游戏库列表与总览页指标**（见 §1.3 例外说明与 §9.3）。
+> v1.1 另已实现购买记录批量导入（§9 S9）；v1.2（S10）增加 Steam 官方登录；v1.3（S11）将原有的手填 `completion_status` 与 `progress_percent` 替换为 Steam 成就进度（`GetPlayerAchievements` 分批同步），并同步精简游戏库列表与总览页指标（见 §1.3 例外说明与 §9.3）；**v1.4（S12）新增获取方式（`acquisition_type`）消费自动推导、游戏库行内/批量编辑与商店免费候选一键填充**（见 §9.4）。
 
 ### 1.3 明确不在 v1.0 范围
 
@@ -94,6 +94,8 @@
 > 例外（v1.2 扩展，见 §9 S10）：允许通过 **Steam OpenID 2.0** 完成官方登录与身份确认。应用**不接触 Steam 密码、不托管 Cookie、不代理任何需登录的页面请求**；回调仅验签 OpenID 断言并获得 SteamID64，再调用公开 Web API。该扩展**不改动 6 张表结构**、不引入 users 表或 user_id 隔离（单用户模式），不新增 Python 第三方依赖（仅用标准库 + 已安装的 `requests`），也不引入后台线程/Celery。
 >
 > 例外（v1.3 扩展，见 §9.3 S11）：允许通过公开 Web API `ISteamUserStats/GetPlayerAchievements/v1/` 分批同步单款游戏的成就解锁数与总数，替代原 `library_entries` 的手填 `completion_status` 与 `progress_percent`。**保持 6 张核心表数量不变、单用户本地库模式不变、不新增 Python 依赖、不引入后台线程/定时任务**；默认跳过 `play_minutes = 0`（从未启动）的游戏，非 Steam 手动游戏展示 `—`，无成就游戏记为 `0 / 0`（无成就）并在后续批次跳过。
+>
+> 补充（v1.4 扩展，见 §9.4 S12）：在不改变 6 张表结构、不新增 Python 依赖且不混淆商店免费标记与个人获取方式的前提下，支持由购买记录/导入消费自动将 `unknown` 升级为 `paid`/`gift`，并在游戏库提供行内快速切换、多选批量设置及商店免费候选一键确认填充。
 >
 > 说明：华为云 ECS 上以 Docker 容器运行 openGauss 属于**云端服务部署方式**，不属于本项目 Python 侧的 Docker 依赖；本地开发环境不引入 Docker。
 
@@ -377,10 +379,10 @@ erDiagram
 
 **绝不把缺失的购买记录自动当成 0 元。**
 
-- `games.is_free_to_play = TRUE` 只表示商店的永久免费标记，不保证该用户从未付费购买 DLC/内容。
-- `library_entries.acquisition_type` 描述用户如何获得本体；F2P、免费领取、礼物与未知分开。
+- `games.is_free_to_play = TRUE` 只表示商店的永久免费标记，不保证该用户从未付费购买 DLC/内容；系统不会在后台静默将其写入 `library_entries.acquisition_type`，仅在游戏库提供显式候选提示，由用户一键确认后转为 `free_to_play`。
+- `library_entries.acquisition_type` 描述用户如何获得本体；F2P、免费领取、礼物与未知分开。新增或批量导入购买记录时，仅在原值为 `unknown` 时按消费线索自动升级（`status = 'paid'` 且 `paid_amount > 0` 的 `base`/`bundle` 设为 `paid`；批量导入中 `status = 'paid'`、`paid_amount = 0` 且含礼物备注的设为 `gift`），绝不覆盖用户已手动设置的值。
 - `purchase_records_complete = FALSE` 时，不将现有记录视为“全部支出”；成本结果标记“待补全/不参与精确成本排行”。
-- 该标记由用户声明：批量导入与手动新增购买记录时默认勾选“记录完整”（保存前可取消），并可在游戏库编辑弹窗中随时手动改为完整或不完整。这是交互默认值，不改变“缺数据不推算”的口径。
+- 该标记由用户声明：批量导入、手动新增购买记录、以及显式批量/一键设置免费获取方式（`free_to_play`、`free_claimed`、`gift`）时默认勾选“记录完整”（执行前可取消），并可在游戏库编辑弹窗中随时手动改为完整或不完整。这是交互默认值，不改变“缺数据不推算”的口径。
 - `purchase_records_complete = TRUE` 且有效净购买额 > 0、游玩时长 > 0：参与**付费每小时成本排名**。
 - 完整消费记录为 0 且已确认获取方式免费：列入“零成本游戏”，单独展示。
 - 消费完整、净支出 > 0、游玩时长为 0：进入“付费吃灰金额榜”，不可除以 0。
@@ -578,6 +580,7 @@ steam-library/                     # 当前 lab3/ 目录
 | S9 | **v1.1 扩展**：购买记录批量导入（模板/Steam 导出解析 → 预检去重 → 单事务落库）+ 双语导入 UI | 3h | 解析样本测试与实际导入前后记录比对；重复导入默认不选中；未匹配/外币行受保护；`pytest`/`ruff` 通过 |
 | S10 | **v1.2 扩展**：Steam OpenID 2.0 登录 + 公开 Store `appdetails` 元数据/题材补全 + 访客引导与登录态 UI | 4h | 验签成功/失败/篡改用例、真实 Steam 登录回调与自动同步、分批补全进度与 429 中止、题材图表真实分类、双语完赛 |
 | S11 | **v1.3 扩展**：以 `GetPlayerAchievements` 分批同步的成就进度替代手填通关状态与进度，精简总览与游戏库页 | 3h | 两阶段幂等迁移（实库验证）、分批成就同步/跳过未启动/无成就/429 中止、移除通关状态与旧统计字段、双语界面及全量测试通过 |
+| S12 | **v1.4 扩展**：获取方式便捷填充（消费自动推导 `paid`/`gift`、游戏库行内直选与多选批量设置、商店免费候选一键填充） | 2.5h | 购买/导入事务自动推导不覆盖人工值、游戏库行内与批量操作（免费项默认勾选完整）、商店免费候选筛选与一键确认、`pytest`/`ruff` 与双语通过 |
 | **合计** | | **16h（v1.0）** | |
 
 - [x] S0 已由用户审查通过
@@ -592,6 +595,7 @@ steam-library/                     # 当前 lab3/ 目录
 - [x] S9（v1.1 扩展）已由用户审查通过，fast-forward 合并入 `main`（`4ca61ed`、`80ecc7c`、`19c1ae9`）
 - [x] S10（v1.2 扩展）已通过用户整体验收，用户同意合并至本地 `main`。
 - [x] S11（v1.3 扩展）已通过用户整体验收，用户同意合并至本地 `main`。
+- [ ] S12（v1.4 扩展）待完成（当前在 `feature/acquisition-autofill` 分支按原子任务推进）。
 
 > S9 属于 v1.0 课程交付之后的增量功能，在独立 `feature/purchase-import` 分支上完成三个原子任务后合并；不影响 S0–S8 的 v1.0 交付状态。实现与验收记录见下方 §9.1。
 >
@@ -654,6 +658,21 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 
 **迁移安全说明**：为保证每个原子提交自身都可构建、可运行且通过全部测试，数据库采用“先扩后删（Expand-and-Contract）”两步法：`S11-1` 先添加成就列与约束，`S11-2` 在后端 SQL 全部不再引用 `completion_status` 与 `progress_percent` 后再执行 `DROP COLUMN IF EXISTS`。
 
+### 9.4 S12 获取方式便捷填充与自动推导（v1.4）任务拆分
+
+> 状态：已由用户确认方案与边界，当前在 `feature/acquisition-autofill` 分支（基于 `feature/frontend-ui-polish`）按原子任务分步推进。不修改 6 张表结构、不新增 Python 依赖。
+
+**范围目标**：消除游戏库「获取方式（`acquisition_type`）」只能逐条弹框手填的痛点，结合消费流水推导、游戏库高效批量交互与商店免费标记建议，实现低摩擦、可追溯的数据补全。
+
+**非目标**：不静默覆盖用户已手动声明的非 `unknown` 获取方式；不把 `games.is_free_to_play` 在后台静默等同于 `library_entries.acquisition_type`；不新增表或第三方依赖。
+
+| 原子任务 | 交付范围 | 验收要点 |
+|---|---|---|
+| S12-1 计划文档更新 | `PLAN.md`、`AGENTS.md` | 将已确认的 v1.4 分步方案、消费推导规则（`paid` 与 `gift`）、默认勾选策略及分支说明写入项目文档 |
+| S12-2 消费驱动自动推导 | `services/purchase_service.py`、`services/purchase_import_service.py`、`routes/purchases.py`、`static/js/purchases.js`、`static/js/i18n.js`、相关单元测试与导入/购买校验 | 单条新增及批量导入 `status='paid'`、`paid_amount > 0`、`purchase_type IN ('base', 'bundle')` 时，同事务将 `acquisition_type = 'unknown'` 升级为 `'paid'`；批量导入中 `status='paid'`、`paid_amount = 0` 且含 `gift` 线索的记录将 `unknown` 升级为 `'gift'`；绝不覆盖已有非 `unknown` 值，亦不因 `dlc`/`refunded` 误改；返回更新数量并在界面提示 |
+| S12-3 游戏库行内快速切换与多选批量设置 | `services/game_service.py`、`routes/games.py`、`templates/library.html`、`static/js/library.js`、`static/css/style.css`、`static/js/i18n.js`、相关单测与 `test_i18n_parity.py` | 表格「获取方式」列支持行内下拉直接保存（局部刷新状态与配色，失败回滚）；支持行勾选/本页全选与顶部批量操作条（`POST /api/games/bulk`，单次上限 200）；批量设为 `free_to_play`/`free_claimed`/`gift` 时「同时标记购买记录已完整」复选框**默认勾选**（可取消），设为 `paid`/`unknown` 时默认不勾选 |
+| S12-4 商店免费候选提示与一键填充 | `services/game_service.py`、`routes/games.py`、`templates/library.html`、`static/js/library.js`、`static/js/i18n.js`、相关单测与功能级验收 | 识别并支持筛选 `is_free_to_play = TRUE`、`acquisition_type = 'unknown'` 且无购买记录的候选游戏；`/library` 显示可关闭的轻量提示条，用户确认后调用 `POST /api/games/apply-store-free` 批量设为 `free_to_play`（可选「同时标记购买记录已完整」**默认勾选**，可取消）；行内/编辑弹窗补充「商店免费」辅助提示；`pytest`、`ruff` 与双语全量通过 |
+
 ### 阶段交付统一模板
 
 ```markdown
@@ -691,6 +710,7 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 | Steam 登录（v1.2，S10） | OpenID 验签成功/篡改拒绝；回调写入会话并自动同步；未登录访客仍可浏览；退出恢复访客视图 |
 | 元数据补全（v1.2，S10） | 开发商/免费标记/题材写入；题材行幂等不重复；429 中止且保留进度；下架游戏跳过；题材图表出现真实分类 |
 | 成就进度替代（v1.3，S11） | 移除通关状态/手填进度及总览未通关率；仅对已启动 Steam 游戏分批拉取成就；`0 / 0` 标为无成就并跳过后续批次；手动游戏显示 `—`；429 中止且保留进度 |
+| 获取方式便捷填充（v1.4，S12） | 购买/导入付费记录自动将 `unknown` 升级为 `paid`（`0` 元礼物升级为 `gift`），不覆盖人工值；游戏库支持行内直选与多选批量设置（免费项默认勾选完整）；商店免费候选经用户确认后一键设为 `free_to_play` |
 | 启动/刷新 | `uv run python app.py` 可本地访问 |
 | 安全 | 代码与日志无密钥；数据库无公网不受控暴露 |
 | Git 纪律 | 审查前无暂存/提交；批准后只暂存具体路径，检查 staged stat，commit 原子、可用；无自动 push |
@@ -750,4 +770,6 @@ S0–S8（v1.0）与 S9（v1.1 购买记录批量导入）均已完成、经用�
 
 **S10（v1.2 Steam OpenID 登录 + Store `appdetails` 元数据/题材补全）已通过用户整体验收（`[x]`）**：三个原子任务已在 `feature/steam-openid-login` 上提交，用户同意按 §0.2 合并到本地 `main`。
 
-**S11（v1.3 Steam 成就进度替代）已通过用户整体验收（`[x]`）**：三个原子任务已在 `feature/achievement-progress` 上提交，用户同意按 §0.2 合并到本地 `main`。后续开发需先确认任务范围；推送仍需单独授权。
+**S11（v1.3 Steam 成就进度替代）已通过用户整体验收（`[x]`）**：三个原子任务已在 `feature/achievement-progress` 上提交，用户同意按 §0.2 合并到本地 `main`。
+
+**S12（v1.4 获取方式便捷填充与自动推导）进行中**：基于 `feature/frontend-ui-polish`（`9816b64`）创建 `feature/acquisition-autofill` 分支，按 S12-1 至 S12-4 原子任务分步推进；推送仍需单独授权。
