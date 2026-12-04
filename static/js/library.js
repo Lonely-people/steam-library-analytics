@@ -1,8 +1,9 @@
-/* Library page behaviour: fetch, filter, create, edit, hide, delete. */
+/* Library page behaviour: fetch, filter, sort, create, edit, hide, delete. */
 (function () {
   "use strict";
 
-  var state = { limit: 20, offset: 0, total: 0, filters: {} };
+  var GUEST_DISMISS_KEY = "steam_library_guest_dismissed";
+  var state = { limit: 20, offset: 0, total: 0, filters: {}, genres: [] };
   var editingId = null;
   var skippedGames = [];
 
@@ -19,38 +20,11 @@
   }
 
   function toast(message, isError) {
-    var box = qs("toast-box");
-    var el = document.createElement("div");
-    el.className = "toast align-items-center text-white border-0 mb-2 " +
-      (isError ? "bg-danger" : "bg-success");
-    el.setAttribute("role", "alert");
-    el.innerHTML =
-      '<div class="d-flex"><div class="toast-body"></div>' +
-      '<button type="button" class="btn-close btn-close-white me-2 m-auto" ' +
-      'data-bs-dismiss="toast"></button></div>';
-    el.querySelector(".toast-body").textContent = message;
-    box.appendChild(el);
-    var instance = new bootstrap.Toast(el, { delay: 3000 });
-    instance.show();
-    el.addEventListener("hidden.bs.toast", function () {
-      el.remove();
-    });
+    window.uiCommon.toast(message, isError);
   }
 
   function request(url, options) {
-    return fetch(url, options).then(function (response) {
-      return response.json().catch(function () {
-        return {};
-      }).then(function (body) {
-        if (!response.ok) {
-          var message = body && body.error ? body.error : ("HTTP " + response.status);
-          var error = new Error(message);
-          error.code = body && body.error_code;
-          throw error;
-        }
-        return body;
-      });
-    });
+    return window.uiCommon.request(url, options);
   }
 
   function readFilters() {
@@ -58,6 +32,8 @@
       search: qs("filter-search").value.trim(),
       source: qs("filter-source").value,
       acquisition_type: qs("filter-acquisition").value,
+      genre_id: qs("filter-genre").value,
+      sort: qs("filter-sort").value || "name_asc",
       include_hidden: qs("filter-hidden").checked ? "true" : ""
     };
   }
@@ -65,7 +41,7 @@
   function buildQuery() {
     var params = new URLSearchParams();
     Object.keys(state.filters).forEach(function (key) {
-      if (state.filters[key]) {
+      if (state.filters[key] !== "" && state.filters[key] !== null && state.filters[key] !== undefined) {
         params.set(key, state.filters[key]);
       }
     });
@@ -95,6 +71,36 @@
     return span;
   }
 
+  function makeFallbackThumb(game) {
+    var div = document.createElement("div");
+    var ch = (game.game_name || "?").trim().charAt(0).toUpperCase() || "?";
+    var tone = Math.abs(Number(game.game_id || 0)) % 6;
+    div.className = "game-thumb-fallback thumb-tone-" + tone;
+    div.textContent = ch;
+    return div;
+  }
+
+  function renderThumb(game) {
+    var wrap = document.createElement("div");
+    wrap.className = "game-thumb-wrap";
+    if (!game.image_url) {
+      wrap.appendChild(makeFallbackThumb(game));
+      return wrap;
+    }
+    var img = document.createElement("img");
+    img.className = "game-thumb";
+    img.alt = "";
+    img.loading = "lazy";
+    img.setAttribute("referrerpolicy", "no-referrer");
+    img.src = game.image_url;
+    img.addEventListener("error", function () {
+      wrap.textContent = "";
+      wrap.appendChild(makeFallbackThumb(game));
+    });
+    wrap.appendChild(img);
+    return wrap;
+  }
+
   function renderAchievementCell(game) {
     var td = document.createElement("td");
     if (
@@ -118,15 +124,29 @@
     var unlocked = game.achievements_unlocked || 0;
     var pct = Math.round((unlocked / game.achievements_total) * 100);
     var label = document.createElement("div");
-    label.className = "small text-nowrap";
-    label.textContent = unlocked + " / " + game.achievements_total + " (" + pct + "%)";
+    label.className = "small text-nowrap d-inline-flex align-items-center gap-1 tabular-nums";
+    if (pct === 100) {
+      label.classList.add("text-success", "fw-semibold");
+      var trophy = window.uiCommon.createIcon("trophy", 13);
+      if (trophy) {
+        label.appendChild(trophy);
+      }
+    }
+    var text = document.createElement("span");
+    text.textContent = unlocked + " / " + game.achievements_total + " (" + pct + "%)";
+    label.appendChild(text);
     td.appendChild(label);
 
     var wrap = document.createElement("div");
-    wrap.className = "progress mt-1";
-    wrap.style.height = "4px";
+    wrap.className = "progress achievement-bar-wrap mt-1";
     var bar = document.createElement("div");
-    bar.className = "progress-bar" + (pct === 100 ? " bg-success" : "");
+    var barClass = "progress-bar";
+    if (pct === 100) {
+      barClass += " is-complete";
+    } else if (pct === 0) {
+      barClass += " bg-secondary opacity-50";
+    }
+    bar.className = barClass;
     bar.setAttribute("role", "progressbar");
     bar.setAttribute("aria-valuenow", String(pct));
     bar.setAttribute("aria-valuemin", "0");
@@ -137,30 +157,90 @@
     return td;
   }
 
-  function cell(text) {
-    var td = document.createElement("td");
-    td.textContent = text;
-    return td;
-  }
-
-  function actionButton(label, className, handler) {
+  function actionButton(iconName, label, className, handler) {
     var button = document.createElement("button");
     button.type = "button";
-    button.className = "btn btn-sm " + className + " me-1";
-    button.textContent = label;
+    button.className = "btn btn-sm " + className + " me-1 d-inline-flex align-items-center gap-1";
+    var svg = window.uiCommon.createIcon(iconName, 13);
+    if (svg) {
+      button.appendChild(svg);
+    }
+    var span = document.createElement("span");
+    span.textContent = label;
+    button.appendChild(span);
     button.addEventListener("click", handler);
     return button;
+  }
+
+  function genreLabel(genre) {
+    return currentLang() === "en"
+      ? (genre.name_en || genre.name_zh)
+      : (genre.name_zh || genre.name_en);
+  }
+
+  function renderGenresCell(game) {
+    var genreCell = document.createElement("td");
+    var genres = game.genres || [];
+    if (!genres.length) {
+      var none = document.createElement("span");
+      none.className = "text-muted small";
+      none.textContent = "—";
+      genreCell.appendChild(none);
+      return genreCell;
+    }
+
+    var maxVisible = 2;
+    genres.slice(0, maxVisible).forEach(function (genre) {
+      var badge = document.createElement("span");
+      badge.className = "badge text-bg-light border me-1 genre-chip";
+      badge.textContent = genreLabel(genre);
+      if (genre.genre_id) {
+        badge.setAttribute("title", t("library.filter_by_genre"));
+        badge.addEventListener("click", function () {
+          qs("filter-genre").value = String(genre.genre_id);
+          state.offset = 0;
+          load();
+        });
+      }
+      genreCell.appendChild(badge);
+    });
+
+    if (genres.length > maxVisible) {
+      var extra = document.createElement("span");
+      extra.className = "badge text-bg-secondary";
+      extra.textContent = "+" + (genres.length - maxVisible);
+      extra.setAttribute("title", genres.map(genreLabel).join(" · "));
+      genreCell.appendChild(extra);
+    }
+    return genreCell;
   }
 
   function renderRow(game) {
     var tr = document.createElement("tr");
 
     var nameCell = document.createElement("td");
-    var title = document.createElement("div");
+    var nameWrap = document.createElement("div");
+    nameWrap.className = "d-flex align-items-center gap-2";
+    nameWrap.appendChild(renderThumb(game));
+
+    var info = document.createElement("div");
+    info.className = "min-w-0";
+    var titleRow = document.createElement("div");
+    titleRow.className = "d-flex align-items-center gap-2 flex-wrap";
+    var title = document.createElement("span");
+    title.className = "fw-medium";
     title.textContent = game.game_name;
-    nameCell.appendChild(title);
+    titleRow.appendChild(title);
+    if (game.is_hidden) {
+      var hidden = document.createElement("span");
+      hidden.className = "badge text-bg-dark";
+      hidden.textContent = t("form.hidden");
+      titleRow.appendChild(hidden);
+    }
+    info.appendChild(titleRow);
+
     var meta = document.createElement("small");
-    meta.className = "text-muted";
+    meta.className = "text-muted d-block";
     var parts = [t("source." + game.source)];
     if (game.steam_appid) {
       parts.push("AppID " + game.steam_appid);
@@ -169,57 +249,68 @@
       parts.push(game.developer);
     }
     meta.textContent = parts.join(" · ");
-    nameCell.appendChild(meta);
-    if (game.is_hidden) {
-      var hidden = document.createElement("span");
-      hidden.className = "badge text-bg-dark ms-2";
-      hidden.textContent = t("form.hidden");
-      nameCell.appendChild(hidden);
-    }
+    info.appendChild(meta);
+    nameWrap.appendChild(info);
+    nameCell.appendChild(nameWrap);
     tr.appendChild(nameCell);
 
-    var genreCell = document.createElement("td");
-    var genres = game.genres || [];
-    if (genres.length) {
-      genres.forEach(function (genre) {
-        var badge = document.createElement("span");
-        badge.className = "badge text-bg-light border me-1";
-        badge.textContent = currentLang() === "en"
-          ? (genre.name_en || genre.name_zh)
-          : (genre.name_zh || genre.name_en);
-        genreCell.appendChild(badge);
-      });
-    } else {
-      var none = document.createElement("span");
-      none.className = "text-muted small";
-      none.textContent = "—";
-      genreCell.appendChild(none);
-    }
-    tr.appendChild(genreCell);
+    tr.appendChild(renderGenresCell(game));
 
-    tr.appendChild(cell(minutesLabel(game.play_minutes)));
+    var minutesCell = document.createElement("td");
+    minutesCell.className = "text-end text-nowrap tabular-nums";
+    if (game.play_minutes === 0) {
+      var dot = document.createElement("span");
+      dot.className = "unstarted-dot";
+      dot.setAttribute("title", t("library.unstarted_tag"));
+      minutesCell.appendChild(dot);
+      var zeroText = document.createElement("span");
+      zeroText.className = "text-muted";
+      zeroText.textContent = minutesLabel(0);
+      minutesCell.appendChild(zeroText);
+    } else {
+      minutesCell.classList.add("fw-medium");
+      minutesCell.textContent = minutesLabel(game.play_minutes);
+    }
+    tr.appendChild(minutesCell);
 
     var acq = document.createElement("td");
     acq.appendChild(statusBadge(game.acquisition_type, "status"));
     tr.appendChild(acq);
 
     tr.appendChild(renderAchievementCell(game));
-    tr.appendChild(cell(game.purchase_count === 0 ? t("msg.no_purchase") : String(game.purchase_count)));
+
+    var purchaseCell = document.createElement("td");
+    purchaseCell.className = "text-center text-nowrap";
+    var pLink = document.createElement("a");
+    pLink.className = "purchase-link tabular-nums";
+    pLink.href = "/purchases?game_id=" + encodeURIComponent(game.game_id);
+    pLink.setAttribute("title", t("library.view_purchases"));
+    var pCount = document.createElement("span");
+    pCount.textContent = game.purchase_count === 0
+      ? t("msg.no_purchase") : String(game.purchase_count);
+    pLink.appendChild(pCount);
+    var arrow = window.uiCommon.createIcon("arrow-right", 12);
+    if (arrow) {
+      pLink.appendChild(arrow);
+    }
+    purchaseCell.appendChild(pLink);
+    tr.appendChild(purchaseCell);
 
     var actions = document.createElement("td");
     actions.className = "text-nowrap";
-    actions.appendChild(actionButton(t("btn.edit"), "btn-outline-primary", function () {
+    actions.appendChild(actionButton("edit", t("btn.edit"), "btn-outline-primary", function () {
       openEditor(game);
     }));
     if (game.source === "steam" || game.is_hidden) {
       actions.appendChild(actionButton(
+        game.is_hidden ? "eye" : "eye-off",
         game.is_hidden ? t("btn.unhide") : t("btn.hide"),
         "btn-outline-secondary",
         function () { setHidden(game, !game.is_hidden); }
       ));
     }
     if (game.source === "manual") {
-      actions.appendChild(actionButton(t("btn.delete"), "btn-outline-danger", function () {
+      actions.appendChild(actionButton("trash", t("btn.delete"), "btn-outline-danger", function () {
         removeGame(game);
       }));
     }
@@ -252,13 +343,67 @@
     var page = Math.floor(state.offset / state.limit) + 1;
     var pages = Math.max(1, Math.ceil(state.total / state.limit));
     qs("page-info").textContent = page + " / " + pages;
-    qs("prev-page").disabled = state.offset <= 0;
-    qs("next-page").disabled = state.offset + state.limit >= state.total;
+
+    var from = state.total === 0 ? 0 : state.offset + 1;
+    var to = Math.min(state.total, state.offset + state.limit);
+    qs("page-range").textContent = t("library.range_info", {
+      from: from, to: to, total: state.total
+    });
+
+    var atStart = state.offset <= 0;
+    var atEnd = state.offset + state.limit >= state.total;
+    qs("first-page").disabled = atStart;
+    qs("prev-page").disabled = atStart;
+    qs("next-page").disabled = atEnd;
+    qs("last-page").disabled = atEnd;
+  }
+
+  function renderGenreFilterOptions() {
+    var select = qs("filter-genre");
+    if (!select) {
+      return;
+    }
+    var keep = select.value;
+    select.innerHTML = "";
+
+    var anyOpt = document.createElement("option");
+    anyOpt.value = "";
+    anyOpt.textContent = t("library.any");
+    select.appendChild(anyOpt);
+
+    var uncatOpt = document.createElement("option");
+    uncatOpt.value = "0";
+    uncatOpt.textContent = t("library.genre_uncategorised");
+    select.appendChild(uncatOpt);
+
+    state.genres.forEach(function (genre) {
+      var opt = document.createElement("option");
+      opt.value = String(genre.genre_id);
+      opt.textContent = genreLabel(genre);
+      select.appendChild(opt);
+    });
+    select.value = keep;
+  }
+
+  function loadGenres() {
+    return request("/api/genres")
+      .then(function (body) {
+        state.genres = body.items || [];
+        renderGenreFilterOptions();
+      })
+      .catch(function () { /* keep basic All/Uncategorised options */ });
+  }
+
+  function setLoading(active) {
+    var indicator = qs("loading");
+    indicator.classList.toggle("d-none", !active);
+    indicator.classList.toggle("d-flex", active);
+    qs("games-body").classList.toggle("table-loading", active);
   }
 
   function load() {
     readFilters();
-    qs("loading").classList.remove("d-none");
+    setLoading(true);
     request("/api/games?" + buildQuery())
       .then(function (body) {
         renderList(body);
@@ -267,7 +412,7 @@
         toast(t("msg.error") + ": " + err.message, true);
       })
       .finally(function () {
-        qs("loading").classList.add("d-none");
+        setLoading(false);
       });
   }
 
@@ -330,36 +475,61 @@
   }
 
   function removeGame(game) {
-    if (!window.confirm(t("msg.confirm_delete"))) {
-      return;
+    window.uiCommon.confirmDialog(t("msg.confirm_delete")).then(function (ok) {
+      if (!ok) {
+        return;
+      }
+      request("/api/games/" + game.game_id + "?force=true", { method: "DELETE" })
+        .then(function () {
+          toast(t("msg.deleted"), false);
+          load();
+        })
+        .catch(function (err) {
+          toast(t("msg.error") + ": " + err.message, true);
+        });
+    });
+  }
+
+  function showPrivacyHelp() {
+    var box = qs("library-privacy-notice");
+    if (box && window.uiCommon && typeof window.uiCommon.showPrivacyHelpAlert === "function") {
+      window.uiCommon.showPrivacyHelpAlert(box);
     }
-    request("/api/games/" + game.game_id + "?force=true", { method: "DELETE" })
-      .then(function () {
-        toast(t("msg.deleted"), false);
-        load();
-      })
-      .catch(function (err) {
-        toast(t("msg.error") + ": " + err.message, true);
-      });
+  }
+
+  function hidePrivacyHelp() {
+    var box = qs("library-privacy-notice");
+    if (box) {
+      box.classList.add("d-none");
+    }
   }
 
   function sync() {
     var button = qs("sync-button");
+    var label = button.querySelector(".btn-label");
+    hidePrivacyHelp();
     button.disabled = true;
-    button.textContent = t("library.syncing");
+    if (label) label.textContent = t("library.syncing");
     request("/api/steam/sync", { method: "POST" })
       .then(function (body) {
         toast(t("msg.sync_ok") + " (" + body.fetched_count + ")", false);
         load();
       })
       .catch(function (err) {
-        var message = err.code === "api_key_rejected"
-          ? t("login.error_api_key_rejected") : err.message;
+        var message = err.message;
+        if (err.code === "privacy") {
+          message = t("login.error_privacy");
+          showPrivacyHelp();
+        } else if (err.code === "config") {
+          message = t("login.error_config");
+        } else if (err.code === "api_key_rejected") {
+          message = t("login.error_api_key_rejected");
+        }
         toast(t("msg.sync_fail") + ": " + message, true);
       })
       .finally(function () {
         button.disabled = false;
-        button.textContent = t("library.sync");
+        if (label) label.textContent = t("library.sync");
       });
   }
 
@@ -415,8 +585,13 @@
 
   var batchStatus = {};
 
-  function setBatchStatus(statusId, key, vars, rawText) {
+  function setBatchStatus(statusId, key, vars, rawText, isWarning) {
     var el = qs(statusId);
+    if (el) {
+      el.classList.toggle("text-muted", !isWarning);
+      el.classList.toggle("text-warning-emphasis", Boolean(isWarning));
+      el.classList.toggle("fw-medium", Boolean(isWarning));
+    }
     if (key) {
       batchStatus[statusId] = { key: key, vars: vars || {} };
       if (el) el.textContent = t(key, vars);
@@ -446,25 +621,45 @@
     return fallbackMessage ? { raw: fallbackMessage } : { key: "msg.sync_fail" };
   }
 
+  function closeBatchProgress(progressId, closeId, statusId, onClose) {
+    var progress = qs(progressId);
+    var closeBtn = qs(closeId);
+    if (progress) progress.classList.add("d-none");
+    if (closeBtn) closeBtn.classList.add("d-none");
+    setBatchStatus(statusId, null, null, "");
+    if (onClose) onClose();
+  }
+
   function runBatchSync(cfg) {
     var button = qs(cfg.buttonId);
     var progress = qs(cfg.progressId);
+    var closeBtn = qs(cfg.closeId);
     var bar = qs(cfg.barId);
+    var pctBadge = qs(cfg.pctId);
     var skip = [];
     var processedTotal = 0;
     var failedTotal = 0;
     var lastPct = 0;
 
     if (cfg.onStart) cfg.onStart();
+    hidePrivacyHelp();
     button.disabled = true;
+    if (closeBtn) closeBtn.classList.add("d-none");
     progress.classList.remove("d-none");
     bar.classList.add("progress-bar-animated");
     bar.style.width = "0%";
+    if (pctBadge) pctBadge.textContent = "0%";
     setBatchStatus(cfg.statusId, cfg.runningKey);
 
     function finish(reload) {
       button.disabled = false;
-      if (reload) load();
+      if (closeBtn && !progress.classList.contains("d-none")) {
+        closeBtn.classList.remove("d-none");
+      }
+      if (reload) {
+        loadGenres();
+        load();
+      }
     }
 
     function runBatch() {
@@ -491,7 +686,8 @@
           // The database dropped mid-batch; keep the last real progress
           // instead of faking completion.
           bar.style.width = lastPct + "%";
-          setBatchStatus(cfg.statusId, cfg.dbErrorKey);
+          if (pctBadge) pctBadge.textContent = lastPct + "%";
+          setBatchStatus(cfg.statusId, cfg.dbErrorKey, null, null, true);
           finish(cfg.hasUpdates());
           return;
         }
@@ -500,15 +696,19 @@
         var pct = total > 0 ? Math.round((processedTotal / total) * 100) : 100;
         lastPct = pct;
         bar.style.width = pct + "%";
+        if (pctBadge) pctBadge.textContent = pct + "%";
 
         if (body.rate_limited) {
-          setBatchStatus(cfg.statusId, cfg.rateLimitedKey);
+          setBatchStatus(cfg.statusId, cfg.rateLimitedKey, null, null, true);
           finish(cfg.hasUpdates());
           return;
         }
         if (body.error_code) {
           var errDisp = syncErrorDisplay(body.error_code, body.message);
-          setBatchStatus(cfg.statusId, errDisp.key, null, errDisp.raw);
+          setBatchStatus(cfg.statusId, errDisp.key, null, errDisp.raw, true);
+          if (body.error_code === "privacy") {
+            showPrivacyHelp();
+          }
           finish(cfg.hasUpdates());
           return;
         }
@@ -542,7 +742,9 @@
     runBatchSync({
       buttonId: "achievements-button",
       progressId: "achievements-progress",
+      closeId: "achievements-close",
       barId: "achievements-bar",
+      pctId: "achievements-pct",
       statusId: "achievements-status",
       url: "/api/steam/achievements",
       skipKey: "done_appids",
@@ -579,7 +781,9 @@
     runBatchSync({
       buttonId: "enrich-button",
       progressId: "enrich-progress",
+      closeId: "enrich-close",
       barId: "enrich-bar",
+      pctId: "enrich-pct",
       statusId: "enrich-status",
       url: "/api/steam/enrich",
       skipKey: "skipped_appids",
@@ -616,10 +820,21 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
+    var banner = qs("guest-banner");
     var dismiss = qs("guest-dismiss");
-    if (dismiss) {
+    if (banner) {
+      try {
+        if (localStorage.getItem(GUEST_DISMISS_KEY) === "1") {
+          banner.classList.add("d-none");
+        }
+      } catch (e) { /* ignore */ }
+    }
+    if (dismiss && banner) {
       dismiss.addEventListener("click", function () {
-        qs("guest-banner").classList.add("d-none");
+        banner.classList.add("d-none");
+        try {
+          localStorage.setItem(GUEST_DISMISS_KEY, "1");
+        } catch (e) { /* ignore */ }
       });
     }
     if (qs("achievements-button")) {
@@ -628,6 +843,29 @@
     if (qs("enrich-button")) {
       qs("enrich-button").addEventListener("click", enrich);
     }
+    [
+      {
+        closeId: "achievements-close",
+        progressId: "achievements-progress",
+        statusId: "achievements-status"
+      },
+      {
+        closeId: "enrich-close",
+        progressId: "enrich-progress",
+        statusId: "enrich-status",
+        onClose: function () {
+          skippedGames = [];
+          renderSkippedGames();
+        }
+      }
+    ].forEach(function (item) {
+      var closeBtn = qs(item.closeId);
+      if (closeBtn) {
+        closeBtn.addEventListener("click", function () {
+          closeBatchProgress(item.progressId, item.closeId, item.statusId, item.onClose);
+        });
+      }
+    });
 
     qs("search-form").addEventListener("submit", function (event) {
       event.preventDefault();
@@ -638,11 +876,13 @@
       qs("filter-search").value = "";
       qs("filter-source").value = "";
       qs("filter-acquisition").value = "";
+      qs("filter-genre").value = "";
+      qs("filter-sort").value = "name_asc";
       qs("filter-hidden").checked = false;
       state.offset = 0;
       load();
     });
-    ["filter-source", "filter-acquisition", "filter-hidden"]
+    ["filter-source", "filter-acquisition", "filter-genre", "filter-sort", "filter-hidden"]
       .forEach(function (id) {
         qs(id).addEventListener("change", function () {
           state.offset = 0;
@@ -652,6 +892,16 @@
     qs("add-button").addEventListener("click", function () { openEditor(null); });
     qs("sync-button").addEventListener("click", sync);
     qs("editor-save").addEventListener("click", submitEditor);
+
+    qs("page-size").addEventListener("change", function () {
+      state.limit = parseInt(qs("page-size").value, 10) || 20;
+      state.offset = 0;
+      load();
+    });
+    qs("first-page").addEventListener("click", function () {
+      state.offset = 0;
+      load();
+    });
     qs("prev-page").addEventListener("click", function () {
       state.offset = Math.max(0, state.offset - state.limit);
       load();
@@ -660,11 +910,20 @@
       state.offset += state.limit;
       load();
     });
+    qs("last-page").addEventListener("click", function () {
+      var pages = Math.max(1, Math.ceil(state.total / state.limit));
+      state.offset = (pages - 1) * state.limit;
+      load();
+    });
+
     document.addEventListener("languagechange", function () {
+      renderGenreFilterOptions();
       renderSkippedGames();
       refreshBatchStatuses();
       load();
     });
+
+    loadGenres();
     load();
   });
 })();

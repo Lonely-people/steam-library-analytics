@@ -71,16 +71,29 @@ def _as_appid(value: Any) -> int | None:
     return None
 
 
+def _optional_genre_id(value: str | None) -> int | None:
+    if value is None or not value.strip():
+        return None
+    try:
+        return int(value)
+    except ValueError as exc:
+        raise game_service.GameValidationError("invalid genre_id filter") from exc
+
+
 @bp.get("/games")
 def list_games():
     try:
         limit = _as_int(request.args.get("limit"), 50)
         offset = _as_int(request.args.get("offset"), 0)
+        genre_id = _optional_genre_id(request.args.get("genre_id"))
+        sort = (request.args.get("sort") or "name_asc").strip()
         games, total = game_service.list_games(
             search=request.args.get("search"),
             source=request.args.get("source"),
             acquisition_type=request.args.get("acquisition_type"),
+            genre_id=genre_id,
             include_hidden=_as_bool(request.args.get("include_hidden")),
+            sort=sort,
             limit=limit,
             offset=offset,
         )
@@ -95,6 +108,11 @@ def list_games():
             "offset": max(0, offset),
         }
     )
+
+
+@bp.get("/genres")
+def list_genres():
+    return jsonify({"items": game_service.list_genres()})
 
 
 @bp.post("/games")

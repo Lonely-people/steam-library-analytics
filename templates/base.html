@@ -4,59 +4,135 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}{% endblock %} · Steam Library Analytics</title>
+    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='img/logo.svg') }}">
+    <script src="{{ url_for('static', filename='js/theme.js') }}"></script>
     <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap/bootstrap.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+<nav class="navbar navbar-expand-lg navbar-dark app-navbar">
     <div class="container">
-        <a class="navbar-brand" href="/" data-i18n="app.title"></a>
+        <a class="navbar-brand" href="/">
+            <img class="brand-logo" src="{{ url_for('static', filename='img/logo.svg') }}" alt="">
+            <span data-i18n="app.title"></span>
+        </a>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
                 data-bs-target="#main-nav" aria-controls="main-nav" aria-expanded="false"
                 aria-label="Toggle navigation">
             <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse" id="main-nav">
-            <ul class="navbar-nav me-auto">
-                <li class="nav-item"><a class="nav-link" href="/library" data-i18n="nav.library"></a></li>
-                <li class="nav-item"><a class="nav-link" href="/dashboard" data-i18n="nav.dashboard"></a></li>
-                <li class="nav-item"><a class="nav-link" href="/purchases" data-i18n="nav.purchases"></a></li>
-                <li class="nav-item"><a class="nav-link" href="/analytics" data-i18n="nav.analytics"></a></li>
+            <ul class="navbar-nav me-auto gap-lg-1">
+                <li class="nav-item">
+                    <a class="nav-link{% if request.path in ('/', '/library') %} active{% endif %}"
+                       {% if request.path in ('/', '/library') %}aria-current="page"{% endif %}
+                       href="/library">
+                        <span class="ui-icon" data-icon="library"></span>
+                        <span data-i18n="nav.library"></span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link{% if request.path == '/dashboard' %} active{% endif %}"
+                       {% if request.path == '/dashboard' %}aria-current="page"{% endif %}
+                       href="/dashboard">
+                        <span class="ui-icon" data-icon="dashboard"></span>
+                        <span data-i18n="nav.dashboard"></span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link{% if request.path == '/purchases' %} active{% endif %}"
+                       {% if request.path == '/purchases' %}aria-current="page"{% endif %}
+                       href="/purchases">
+                        <span class="ui-icon" data-icon="purchases"></span>
+                        <span data-i18n="nav.purchases"></span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link{% if request.path == '/analytics' %} active{% endif %}"
+                       {% if request.path == '/analytics' %}aria-current="page"{% endif %}
+                       href="/analytics">
+                        <span class="ui-icon" data-icon="analytics"></span>
+                        <span data-i18n="nav.analytics"></span>
+                    </a>
+                </li>
             </ul>
-            <div id="steam-account" class="d-flex align-items-center gap-2 me-2">
-                {% if steam_user %}
-                <span class="steam-account-name text-light small">{{ steam_user.persona_name or "" }}</span>
-                {% if steam_user.avatar_url %}
-                <img id="steam-avatar" class="steam-avatar rounded" alt=""
-                     src="{{ steam_user.avatar_url }}" referrerpolicy="no-referrer">
-                {% endif %}
-                <button id="steam-logout" type="button" class="btn btn-outline-light btn-sm"
-                        data-i18n="auth.logout"></button>
-                {% else %}
-                <a id="steam-login" class="btn btn-outline-light btn-sm" href="/auth/steam/login"
-                   aria-describedby="steam-shared-library-note" data-i18n="auth.login"></a>
-                {% endif %}
+            <div class="d-flex flex-wrap flex-lg-nowrap align-items-center gap-2 mt-2 mt-lg-0 flex-shrink-0">
+                <div id="steam-account" class="d-flex align-items-center gap-2 flex-shrink-0">
+                    {% if steam_user %}
+                    <div class="steam-account-pill">
+                        {% if steam_user.avatar_url %}
+                        <img id="steam-avatar" class="steam-avatar rounded-circle" alt=""
+                             src="{{ steam_user.avatar_url }}" referrerpolicy="no-referrer">
+                        {% endif %}
+                        <span class="steam-account-name text-light small fw-medium text-nowrap">{{ steam_user.persona_name or "" }}</span>
+                        <button id="steam-logout" type="button" class="btn btn-outline-light btn-sm rounded-pill px-2 py-1 d-inline-flex align-items-center gap-1 border-0 text-nowrap">
+                            <span class="ui-icon" data-icon="logout" data-icon-size="14"></span>
+                            <span data-i18n="auth.logout"></span>
+                        </button>
+                    </div>
+                    {% else %}
+                    <a id="steam-login" class="btn btn-sm btn-steam-login text-nowrap" href="/auth/steam/login"
+                       aria-describedby="steam-shared-library-note">
+                        <span class="ui-icon" data-icon="steam" data-icon-size="15"></span>
+                        <span data-i18n="auth.login"></span>
+                    </a>
+                    {% endif %}
+                </div>
+                <button id="theme-toggle" class="btn btn-outline-light btn-sm app-nav-action text-nowrap"
+                        type="button" aria-pressed="false" data-i18n-title="theme.toggle_title">
+                    <span class="ui-icon" data-icon="moon" data-icon-size="14"></span>
+                    <span class="d-lg-none d-xxl-inline" data-i18n="theme.to_dark"></span>
+                </button>
+                <button id="lang-toggle" class="btn btn-outline-light btn-sm app-nav-action text-nowrap" type="button">
+                    <span class="ui-icon" data-icon="globe" data-icon-size="14"></span>
+                    <span data-i18n="lang.switch"></span>
+                </button>
             </div>
-            <button id="lang-toggle" class="btn btn-outline-light btn-sm" type="button">
-                <span data-i18n="lang.switch"></span>
-            </button>
         </div>
     </div>
 </nav>
 
-<main class="container py-4">
+<main class="container py-4 app-main">
     {% if not steam_user %}
-    <div id="steam-shared-library-note" class="alert alert-warning small"
-         data-i18n="auth.shared_library_note"></div>
+    <div id="steam-shared-library-note" class="shared-library-banner" role="note">
+        <span class="ui-icon" data-icon="info" data-icon-size="16"></span>
+        <span data-i18n="auth.shared_library_note"></span>
+    </div>
     {% endif %}
     <div id="login-notice" class="d-none"></div>
     {% block content %}{% endblock %}
 </main>
 
+<footer class="app-footer py-3 mt-4">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span data-i18n="app.title"></span>
+        <span data-i18n="footer.note"></span>
+    </div>
+</footer>
+
 <div id="toast-box" class="position-fixed bottom-0 end-0 p-3" style="z-index: 1080;"></div>
+
+<div class="modal fade" id="confirm-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="confirm-modal-title" class="modal-title h6 mb-0" data-i18n="confirm.title"></h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div id="confirm-modal-body" class="modal-body small"></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal"
+                        data-i18n="btn.cancel"></button>
+                <button id="confirm-modal-ok" type="button" class="btn btn-danger btn-sm"
+                        data-i18n="confirm.ok"></button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <script src="{{ url_for('static', filename='vendor/bootstrap/bootstrap.bundle.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+<script src="{{ url_for('static', filename='js/common.js') }}"></script>
 <script src="{{ url_for('static', filename='js/account.js') }}"></script>
 {% block scripts %}{% endblock %}
 </body>

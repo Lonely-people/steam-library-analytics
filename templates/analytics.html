@@ -11,37 +11,49 @@
                 <span data-i18n="ana.genres"></span>
             </div>
             <div class="card-body">
-                <div id="genre-chart" style="height: 320px;"></div>
+                <div id="genre-chart" class="chart-box" style="height: 320px;"></div>
                 <p class="small text-muted mt-2 mb-0" data-i18n="ana.genres_note"></p>
             </div>
         </div>
     </div>
     <div class="col-12 col-lg-6">
         <div class="card h-100">
-            <div class="card-header d-flex justify-content-between align-items-center">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span data-i18n="ana.cost_rank"></span>
-                <select id="cost-order" class="form-select form-select-sm w-auto">
-                    <option value="expensive" data-i18n="ana.order_expensive"></option>
-                    <option value="cheap" data-i18n="ana.order_cheap"></option>
-                </select>
+                <div class="d-flex align-items-center gap-2">
+                    <select id="cost-limit" class="form-select form-select-sm w-auto">
+                        <option value="10" selected data-i18n="ana.top10"></option>
+                        <option value="all" data-i18n="ana.show_all"></option>
+                    </select>
+                    <select id="cost-order" class="form-select form-select-sm w-auto">
+                        <option value="expensive" data-i18n="ana.order_expensive"></option>
+                        <option value="cheap" data-i18n="ana.order_cheap"></option>
+                    </select>
+                </div>
             </div>
             <div class="card-body">
-                <div id="cost-chart" style="height: 320px;"></div>
+                <div id="cost-chart" class="chart-box" style="height: 320px;"></div>
                 <p class="small text-muted mt-2 mb-0" data-i18n="ana.cost_desc"></p>
             </div>
         </div>
     </div>
     <div class="col-12 col-lg-6">
         <div class="card h-100">
-            <div class="card-header d-flex justify-content-between align-items-center">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <span data-i18n="ana.idle"></span>
-                <span class="small text-muted">
-                    <span data-i18n="ana.idle_total"></span>:
-                    <strong id="idle-total">—</strong>
-                </span>
+                <div class="d-flex align-items-center gap-2">
+                    <select id="idle-limit" class="form-select form-select-sm w-auto">
+                        <option value="10" selected data-i18n="ana.top10"></option>
+                        <option value="all" data-i18n="ana.show_all"></option>
+                    </select>
+                    <span class="small text-muted tabular-nums">
+                        <span data-i18n="ana.idle_total"></span>:
+                        <strong id="idle-total">—</strong>
+                    </span>
+                </div>
             </div>
             <div class="card-body">
-                <div id="idle-chart" style="height: 320px;"></div>
+                <div id="idle-chart" class="chart-box" style="height: 320px;"></div>
                 <p class="small text-muted mt-2 mb-0" data-i18n="ana.idle_note"></p>
             </div>
         </div>
@@ -50,7 +62,7 @@
         <div class="card h-100">
             <div class="card-header" data-i18n="ana.yearly"></div>
             <div class="card-body">
-                <div id="yearly-chart" style="height: 320px;"></div>
+                <div id="yearly-chart" class="chart-box" style="height: 320px;"></div>
                 <p class="small text-muted mt-2 mb-0">
                     <span data-i18n="ana.yearly_note"></span>
                     <span id="undated-note" class="d-block"></span>
@@ -60,7 +72,10 @@
     </div>
     <div class="col-12">
         <div class="card">
-            <div class="card-header" data-i18n="ana.zero_cost"></div>
+            <div class="card-header d-flex justify-content-between align-items-center gap-2">
+                <span data-i18n="ana.zero_cost"></span>
+                <button id="zero-cost-toggle" type="button" class="btn btn-outline-secondary btn-sm d-none"></button>
+            </div>
             <div class="card-body">
                 <div id="zero-cost-list" class="small text-muted"></div>
                 <p class="small text-muted mt-2 mb-0" data-i18n="ana.zero_note"></p>

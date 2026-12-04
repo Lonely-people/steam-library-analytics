@@ -5,31 +5,55 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h1 class="h3 mb-0" data-i18n="purchases.title"></h1>
     <div class="d-flex gap-2">
-        <button id="import-purchases" type="button" class="btn btn-outline-primary"
-                data-i18n="import.open"></button>
-        <button id="add-purchase" type="button" class="btn btn-primary" data-i18n="purchases.add"></button>
+        <button id="import-purchases" type="button"
+                class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="upload" data-icon-size="14"></span>
+            <span data-i18n="import.open"></span>
+        </button>
+        <button id="add-purchase" type="button"
+                class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="plus" data-icon-size="14"></span>
+            <span data-i18n="purchases.add"></span>
+        </button>
     </div>
 </div>
 
-<div class="alert alert-secondary small" data-i18n="purchases.hint_unknown"></div>
-<div class="alert alert-info small d-flex justify-content-between align-items-center gap-2">
-    <span data-i18n="purchases.steam_history_note"></span>
-    <a class="btn btn-outline-primary btn-sm text-nowrap"
+<div class="shared-library-banner justify-content-between align-items-center flex-wrap mb-3">
+    <div class="d-flex align-items-start gap-2 flex-grow-1">
+        <span class="ui-icon" data-icon="info" data-icon-size="16"></span>
+        <div class="small">
+            <span data-i18n="purchases.hint_unknown"></span>
+            <span data-i18n="purchases.steam_history_note"></span>
+        </div>
+    </div>
+    <a class="btn btn-outline-primary btn-sm text-nowrap d-inline-flex align-items-center gap-1"
        href="https://store.steampowered.com/account/history/" target="_blank"
-       rel="noopener noreferrer" data-i18n="purchases.steam_history_link"></a>
+       rel="noopener noreferrer">
+        <span data-i18n="purchases.steam_history_link"></span>
+        <span class="ui-icon" data-icon="external" data-icon-size="13"></span>
+    </a>
 </div>
 
 <div class="card card-body mb-3">
-    <div class="row g-2 align-items-end">
-        <div class="col-12 col-md-5">
-            <label class="form-label" for="game-select" data-i18n="purchases.select_game"></label>
-            <select id="game-select" class="form-select">
+    <div class="row g-3 align-items-start">
+        <div class="col-12 col-lg-5">
+            <label class="form-label small mb-1" for="game-select" data-i18n="purchases.select_game"></label>
+            <div class="input-group input-group-sm mb-2">
+                <span class="input-group-text">
+                    <span class="ui-icon" data-icon="search" data-icon-size="13"></span>
+                </span>
+                <input id="game-filter-input" type="search" class="form-control"
+                       data-i18n-placeholder="purchases.search_game">
+            </div>
+            <select id="game-select" class="form-select form-select-sm">
                 <option value="" data-i18n="purchases.all_games"></option>
             </select>
         </div>
-        <div class="col-12 col-md-7" id="cost-panel"></div>
+        <div class="col-12 col-lg-7" id="cost-panel"></div>
     </div>
 </div>
+
+<div id="purchases-summary" class="purchase-subtotal-bar d-none"></div>
 
 <div class="table-responsive">
     <table class="table table-hover align-middle">
@@ -58,6 +82,8 @@
             <div class="modal-body">
                 <div class="mb-3">
                     <label class="form-label" for="p-game" data-i18n="purchases.select_game"></label>
+                    <input id="p-game-filter" type="search" class="form-control form-control-sm mb-2"
+                           data-i18n-placeholder="purchases.search_game">
                     <select id="p-game" class="form-select"></select>
                 </div>
                 <div class="row">
@@ -106,59 +132,79 @@
         </div>
     </div>
 </div>
+
 <div class="modal fade" id="import-modal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
-            <div class="modal-header">
-                <h2 class="modal-title h5" data-i18n="import.title"></h2>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <div class="modal-header flex-wrap gap-2">
+                <h2 class="modal-title h5 me-auto" data-i18n="import.title"></h2>
+                <div class="import-stepper">
+                    <span id="import-pill-1" class="import-step-pill is-active" data-i18n="import.step1_pill"></span>
+                    <span id="import-pill-2" class="import-step-pill" data-i18n="import.step2_pill"></span>
+                </div>
+                <button type="button" class="btn-close ms-2" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
                 <div id="import-error" class="alert alert-danger d-none"></div>
 
-                <h3 class="h6" data-i18n="import.step_source"></h3>
-                <p class="text-muted small mb-2" data-i18n="import.template_hint"></p>
-                <div class="d-flex flex-wrap gap-2 mb-2">
-                    <a class="btn btn-sm btn-outline-secondary" id="import-csv"
-                       href="/api/purchases/import/template?format=csv"
-                       data-i18n="import.download_csv"></a>
-                    <a class="btn btn-sm btn-outline-secondary" id="import-json"
-                       href="/api/purchases/import/template?format=json"
-                       data-i18n="import.download_json"></a>
-                </div>
-                <p class="small mb-1" data-i18n="import.steam_guide"></p>
-                <p class="text-muted small" data-i18n="import.steam_note"></p>
-
-                <div class="row g-2 align-items-end mb-3">
-                    <div class="col-12 col-md-7">
-                        <label class="form-label" for="import-file" data-i18n="import.file"></label>
-                        <input id="import-file" type="file" class="form-control"
-                               accept=".html,.htm,.csv,.json,.txt">
-                    </div>
-                    <div class="col-12 col-md-5">
-                        <label class="form-label" for="import-hint" data-i18n="import.hint_label"></label>
-                        <select id="import-hint" class="form-select">
-                            <option value="auto" data-i18n="import.hint_auto"></option>
-                            <option value="steam_html" data-i18n="import.hint_html"></option>
-                            <option value="csv" data-i18n="import.hint_csv"></option>
-                            <option value="json" data-i18n="import.hint_json"></option>
-                            <option value="text" data-i18n="import.hint_text"></option>
-                        </select>
+                <div id="import-source-bar" class="cost-summary-strip d-none mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <span id="import-parsed-msg" class="small fw-medium"></span>
+                        <button id="import-back-step" type="button"
+                                class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+                            <span class="ui-icon" data-icon="edit" data-icon-size="13"></span>
+                            <span data-i18n="import.change_source"></span>
+                        </button>
                     </div>
                 </div>
-                <div class="mb-3">
-                    <label class="form-label" for="import-paste" data-i18n="import.paste"></label>
-                    <textarea id="import-paste" class="form-control" rows="3"
-                              data-i18n-placeholder="import.paste_placeholder"></textarea>
-                </div>
-                <button id="import-parse" type="button" class="btn btn-primary"
-                        data-i18n="import.parse"></button>
 
-                <hr>
+                <div id="import-step-source">
+                    <h3 class="h6" data-i18n="import.step_source"></h3>
+                    <p class="text-muted small mb-2" data-i18n="import.template_hint"></p>
+                    <div class="d-flex flex-wrap gap-2 mb-2">
+                        <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+                           id="import-csv" href="/api/purchases/import/template?format=csv">
+                            <span class="ui-icon" data-icon="download" data-icon-size="13"></span>
+                            <span data-i18n="import.download_csv"></span>
+                        </a>
+                        <a class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1"
+                           id="import-json" href="/api/purchases/import/template?format=json">
+                            <span class="ui-icon" data-icon="download" data-icon-size="13"></span>
+                            <span data-i18n="import.download_json"></span>
+                        </a>
+                    </div>
+                    <p class="small mb-1" data-i18n="import.steam_guide"></p>
+                    <p class="text-muted small" data-i18n="import.steam_note"></p>
+
+                    <div class="row g-2 align-items-end mb-3">
+                        <div class="col-12 col-md-7">
+                            <label class="form-label small mb-1" for="import-file" data-i18n="import.file"></label>
+                            <input id="import-file" type="file" class="form-control form-control-sm"
+                                   accept=".html,.htm,.csv,.json,.txt">
+                        </div>
+                        <div class="col-12 col-md-5">
+                            <label class="form-label small mb-1" for="import-hint" data-i18n="import.hint_label"></label>
+                            <select id="import-hint" class="form-select form-select-sm">
+                                <option value="auto" data-i18n="import.hint_auto"></option>
+                                <option value="steam_html" data-i18n="import.hint_html"></option>
+                                <option value="csv" data-i18n="import.hint_csv"></option>
+                                <option value="json" data-i18n="import.hint_json"></option>
+                                <option value="text" data-i18n="import.hint_text"></option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small mb-1" for="import-paste" data-i18n="import.paste"></label>
+                        <textarea id="import-paste" class="form-control form-control-sm" rows="3"
+                                  data-i18n-placeholder="import.paste_placeholder"></textarea>
+                    </div>
+                    <button id="import-parse" type="button" class="btn btn-primary btn-sm"
+                            data-i18n="import.parse"></button>
+                </div>
 
                 <div id="import-preview" class="d-none">
-                    <h3 class="h6" data-i18n="import.step_preview"></h3>
-                    <div id="import-summary" class="alert alert-secondary small mb-2"></div>
+                    <h3 class="h6 mb-2" data-i18n="import.step_preview"></h3>
+                    <div id="import-summary" class="d-flex flex-wrap gap-2 align-items-center mb-2"></div>
                     <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
                         <button id="import-select-all" type="button"
                                 class="btn btn-sm btn-outline-secondary"
@@ -173,9 +219,9 @@
                         </div>
                     </div>
                     <p class="small text-muted mb-2" data-i18n="import.summary_hint"></p>
-                    <div class="table-responsive">
-                        <table class="table table-sm align-middle">
-                            <thead class="table-light">
+                    <div class="table-responsive import-preview-scroll">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light sticky-top">
                             <tr>
                                 <th data-i18n="import.col_select"></th>
                                 <th data-i18n="import.col_raw"></th>

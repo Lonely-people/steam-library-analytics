@@ -18,6 +18,7 @@ import logging
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, timedelta, timezone
 from typing import Any
 
 import psycopg2
@@ -239,13 +240,19 @@ def sync_steam_library(steam_id64: str | None = None) -> SyncResult:
     )
 
 
-def _iso(value: Any) -> str | None:
+def _iso(value: Any, default_tz: timezone | None = None) -> str | None:
     """Serialise a timestamp as ISO 8601 so the browser can parse it.
 
     Flask would otherwise encode a datetime with RFC 2822 via http_date,
-    which ``new Date(...)`` cannot localise reliably.
+    which ``new Date(...)`` cannot localise reliably. When a naive datetime
+    comes from a TIMESTAMP WITHOUT TIME ZONE column, attach ``default_tz``
+    so the browser converts it to the user's local timezone accurately.
     """
-    return value.isoformat() if value is not None else None
+    if value is None:
+        return None
+    if getattr(value, "tzinfo", None) is None and default_tz is not None:
+        value = value.replace(tzinfo=default_tz)
+    return value.isoformat()
 
 
 def latest_sync_logs(limit: int = 10) -> list[dict[str, Any]]:
@@ -255,7 +262,8 @@ def latest_sync_logs(limit: int = 10) -> list[dict[str, Any]]:
         with conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT sync_id, sync_started_at, sync_finished_at, status, "
-                "fetched_count, message FROM steam.sync_logs "
+                "fetched_count, message, extract(timezone FROM now())::int "
+                "FROM steam.sync_logs "
                 "ORDER BY sync_id DESC LIMIT %s",
                 (limit,),
             )
@@ -263,17 +271,25 @@ def latest_sync_logs(limit: int = 10) -> list[dict[str, Any]]:
     finally:
         conn.close()
 
-    return [
-        {
-            "sync_id": r[0],
-            "sync_started_at": _iso(r[1]),
-            "sync_finished_at": _iso(r[2]),
-            "status": r[3],
-            "fetched_count": r[4],
-            "message": r[5],
-        }
-        for r in rows
-    ]
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        offset_seconds = int(r[6] or 0)
+        db_tz = (
+            UTC
+            if offset_seconds == 0
+            else timezone(timedelta(seconds=offset_seconds))
+        )
+        items.append(
+            {
+                "sync_id": r[0],
+                "sync_started_at": _iso(r[1], db_tz),
+                "sync_finished_at": _iso(r[2], db_tz),
+                "status": r[3],
+                "fetched_count": r[4],
+                "message": r[5],
+            }
+        )
+    return items
 
 
 # --- store metadata enrichment (v1.2) -------------------------------------

@@ -208,6 +208,30 @@ def test_login_and_enrich_ui_wired():
     assert "/api/auth/me" in account
     assert "login-notice" in account
     assert "configured_fallback" in account
+    assert "showPrivacyHelpAlert" in account
+
+    assert "library-privacy-notice" in library
+    assert "showPrivacyHelpAlert" in script
+
+    common = (ROOT / "static" / "js" / "common.js").read_text(encoding="utf-8")
+    assert "showPrivacyHelpAlert" in common
+    assert "steamcommunity.com/my/edit/settings" in common
+
+
+def test_privacy_help_keys_exist(dictionaries):
+    zh, en, _z, _e = dictionaries
+    for key in (
+        "login.error_privacy",
+        "privacy.help_title",
+        "privacy.step_profile",
+        "privacy.step_wait",
+        "privacy.step_account",
+        "privacy.step_key",
+        "privacy.open_steam_settings",
+        "privacy.retry_hint",
+    ):
+        assert key in zh, key
+        assert key in en, key
 
 
 def test_account_script_loaded_on_every_page(client):
@@ -230,3 +254,42 @@ def test_shared_library_warning_describes_every_steam_login(client, path, login_
     assert len(login_links) == login_count
     for link in login_links:
         assert 'aria-describedby="steam-shared-library-note"' in link
+
+
+@pytest.mark.parametrize("path", ["/library", "/dashboard", "/purchases", "/analytics"])
+def test_theme_and_shared_chrome_wired(client, path):
+    response = client.get(path)
+    assert response.status_code == 200
+    body = response.get_data(as_text=True)
+    assert "js/theme.js" in body
+    assert "js/common.js" in body
+    assert "img/logo.svg" in body
+    assert 'id="theme-toggle"' in body
+    assert 'id="confirm-modal"' in body
+    assert f'nav-link active"\n                       aria-current="page"\n                       href="{path}"' in body
+
+
+def test_ui_polish_controls_wired(client):
+    library = client.get("/library").get_data(as_text=True)
+    for id_attr in (
+        "filter-genre",
+        "filter-sort",
+        "page-size",
+        "first-page",
+        "last-page",
+        "achievements-close",
+        "enrich-close",
+    ):
+        assert f'id="{id_attr}"' in library, id_attr
+
+    dashboard = client.get("/dashboard").get_data(as_text=True)
+    assert "dash.quick_actions" in dashboard
+    assert "dash.sync_history" in dashboard
+
+    purchases = client.get("/purchases").get_data(as_text=True)
+    for id_attr in ("game-filter-input", "purchases-summary", "import-pill-1", "import-source-bar"):
+        assert f'id="{id_attr}"' in purchases, id_attr
+
+    analytics = client.get("/analytics").get_data(as_text=True)
+    for id_attr in ("cost-limit", "idle-limit", "zero-cost-toggle"):
+        assert f'id="{id_attr}"' in analytics, id_attr

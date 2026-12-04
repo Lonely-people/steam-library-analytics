@@ -2,7 +2,15 @@
 (function () {
   "use strict";
 
-  var state = { games: [], editingId: null, filterGame: null, preview: null };
+  var initialGameId = new URLSearchParams(window.location.search).get("game_id");
+  var state = {
+    games: [],
+    editingId: null,
+    filterGame: initialGameId || null,
+    preview: null,
+    rows: [],
+    importFilter: "all"
+  };
 
   var PAGE_SIZE = 200;
 
@@ -15,33 +23,54 @@
   }
 
   function toast(message, isError) {
-    var box = qs("toast-box");
-    var el = document.createElement("div");
-    el.className = "toast align-items-center text-white border-0 mb-2 " +
-      (isError ? "bg-danger" : "bg-success");
-    el.innerHTML =
-      '<div class="d-flex"><div class="toast-body"></div>' +
-      '<button type="button" class="btn-close btn-close-white me-2 m-auto" ' +
-      'data-bs-dismiss="toast"></button></div>';
-    el.querySelector(".toast-body").textContent = message;
-    box.appendChild(el);
-    new bootstrap.Toast(el, { delay: 3000 }).show();
-    el.addEventListener("hidden.bs.toast", function () { el.remove(); });
+    window.uiCommon.toast(message, isError);
   }
 
   function request(url, options) {
-    return fetch(url, options).then(function (response) {
-      return response.json().catch(function () { return {}; }).then(function (body) {
-        if (!response.ok) {
-          throw new Error(body && body.error ? body.error : ("HTTP " + response.status));
-        }
-        return body;
-      });
-    });
+    return window.uiCommon.request(url, options);
   }
 
   function money(value) {
-    return "¥" + Number(value).toFixed(2);
+    return window.uiCommon.money(value);
+  }
+
+  function populateGameSelect(selectEl, games, options) {
+    var keepValue = options.keepValue;
+    var query = (options.filterText || "").trim().toLowerCase();
+    selectEl.innerHTML = "";
+
+    if (options.includeAll) {
+      var all = document.createElement("option");
+      all.value = "";
+      all.textContent = t("purchases.all_games");
+      selectEl.appendChild(all);
+    }
+
+    var matches = games.filter(function (game) {
+      if (!query) return true;
+      if (keepValue && String(game.game_id) === String(keepValue)) return true;
+      return game.game_name.toLowerCase().indexOf(query) !== -1;
+    });
+
+    if (!matches.length && !options.includeAll) {
+      var empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = t("purchases.no_match");
+      empty.disabled = true;
+      selectEl.appendChild(empty);
+    }
+
+    matches.forEach(function (game) {
+      var option = document.createElement("option");
+      option.value = String(game.game_id);
+      option.textContent = game.game_name +
+        (game.is_hidden ? " " + t("purchases.hidden_tag") : "");
+      selectEl.appendChild(option);
+    });
+
+    if (keepValue !== undefined && keepValue !== null) {
+      selectEl.value = String(keepValue);
+    }
   }
 
   function loadGames() {
@@ -64,27 +93,23 @@
     }
     return fetchPage(0).then(function (games) {
       state.games = games;
-      var options = state.games.map(function (game) {
-        var option = document.createElement("option");
-        option.value = String(game.game_id);
-        option.textContent = game.game_name +
-          (game.is_hidden ? " " + t("purchases.hidden_tag") : "");
-        return option;
-      });
-
       var select = qs("game-select");
-      var keep = select.value;
-      select.innerHTML = "";
-      var all = document.createElement("option");
-      all.value = "";
-      all.textContent = t("purchases.all_games");
-      select.appendChild(all);
-      options.forEach(function (o) { select.appendChild(o.cloneNode(true)); });
-      select.value = keep;
+      var desired = state.filterGame || select.value;
+      populateGameSelect(select, state.games, {
+        includeAll: true,
+        keepValue: desired,
+        filterText: qs("game-filter-input").value
+      });
+      if (state.filterGame && select.value !== String(state.filterGame)) {
+        state.filterGame = null;
+      }
 
       var modalSelect = qs("p-game");
-      modalSelect.innerHTML = "";
-      options.forEach(function (o) { modalSelect.appendChild(o); });
+      populateGameSelect(modalSelect, state.games, {
+        includeAll: false,
+        keepValue: modalSelect.value,
+        filterText: qs("p-game-filter").value
+      });
     });
   }
 
@@ -94,8 +119,68 @@
       url += "?game_id=" + encodeURIComponent(state.filterGame);
     }
     return request(url).then(function (body) {
-      render(body.items);
+      renderSubtotal(body.items || []);
+      render(body.items || []);
     });
+  }
+
+  function renderSubtotal(items) {
+    var bar = qs("purchases-summary");
+    if (!items.length) {
+      bar.classList.add("d-none");
+      bar.innerHTML = "";
+      return;
+    }
+    var paidSum = 0;
+    var refundSum = 0;
+    items.forEach(function (item) {
+      var amt = Number(item.paid_amount || 0);
+      if (item.status === "refunded") {
+        refundSum += amt;
+      } else {
+        paidSum += amt;
+      }
+    });
+    bar.classList.remove("d-none");
+    bar.innerHTML = "";
+
+    var row = document.createElement("div");
+    row.className = "d-flex flex-wrap align-items-center gap-4 small";
+
+    function chip(labelKey, val, toneClass) {
+      var wrap = document.createElement("div");
+      wrap.className = "d-inline-flex align-items-center gap-2";
+      var label = document.createElement("span");
+      label.className = "text-muted";
+      label.textContent = t(labelKey) + ":";
+      var value = document.createElement("strong");
+      value.className = "tabular-nums " + (toneClass || "");
+      value.textContent = val;
+      wrap.appendChild(label);
+      wrap.appendChild(value);
+      return wrap;
+    }
+
+    row.appendChild(chip("purchases.filtered_count", String(items.length)));
+    row.appendChild(chip("purchases.filtered_paid", money(paidSum), "text-primary"));
+    if (refundSum > 0) {
+      row.appendChild(chip("purchases.filtered_refunded", money(refundSum), "text-warning"));
+    }
+    row.appendChild(chip("purchases.filtered_net", money(paidSum), "text-success"));
+    bar.appendChild(row);
+  }
+
+  function actionBtn(iconName, label, className, handler) {
+    var btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-sm " + className + " d-inline-flex align-items-center gap-1";
+    var svg = window.uiCommon.createIcon(iconName, 13);
+    if (svg) btn.appendChild(svg);
+    var span = document.createElement("span");
+    span.textContent = label;
+    btn.appendChild(span);
+    btn.addEventListener("click", handler);
+    return btn;
   }
 
   function render(items) {
@@ -112,18 +197,25 @@
       return;
     }
     items.forEach(function (item) {
+      var isRefunded = item.status === "refunded";
       var tr = document.createElement("tr");
+      if (isRefunded) {
+        tr.className = "opacity-75";
+      }
 
       var gameCell = document.createElement("td");
+      gameCell.className = "fw-medium";
       gameCell.textContent = item.game_name;
       tr.appendChild(gameCell);
 
       var dateCell = document.createElement("td");
+      dateCell.className = "tabular-nums text-nowrap";
       dateCell.textContent = item.purchase_date || "—";
       tr.appendChild(dateCell);
 
       var amountCell = document.createElement("td");
-      amountCell.className = "text-end";
+      amountCell.className = "text-end tabular-nums fw-medium " +
+        (isRefunded ? "text-decoration-line-through text-muted" : "");
       amountCell.textContent = money(item.paid_amount);
       tr.appendChild(amountCell);
 
@@ -134,7 +226,7 @@
       var statusCell = document.createElement("td");
       var badge = document.createElement("span");
       badge.className = "badge " +
-        (item.status === "refunded" ? "text-bg-warning" : "text-bg-success");
+        (isRefunded ? "text-bg-warning" : "text-bg-success");
       badge.textContent = t("pstatus." + item.status);
       statusCell.appendChild(badge);
       tr.appendChild(statusCell);
@@ -146,18 +238,14 @@
 
       var actions = document.createElement("td");
       actions.className = "text-nowrap";
-      var edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "btn btn-sm btn-outline-primary me-1";
-      edit.textContent = t("btn.edit");
-      edit.addEventListener("click", function () { openEditor(item); });
-      actions.appendChild(edit);
-      var del = document.createElement("button");
-      del.type = "button";
-      del.className = "btn btn-sm btn-outline-danger";
-      del.textContent = t("btn.delete");
-      del.addEventListener("click", function () { remove(item); });
-      actions.appendChild(del);
+      var editBtn = actionBtn("edit", t("btn.edit"), "btn-outline-primary me-1", function () {
+        openEditor(item);
+      });
+      var delBtn = actionBtn("trash", t("btn.delete"), "btn-outline-danger", function () {
+        remove(item);
+      });
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
       tr.appendChild(actions);
 
       tbody.appendChild(tr);
@@ -170,50 +258,70 @@
     if (!summary) {
       return;
     }
-    var wrapper = document.createElement("div");
-    wrapper.className = "d-flex flex-wrap gap-3 align-items-center";
 
-    function item(labelKey, value, toneClass) {
+    var card = document.createElement("div");
+    card.className = "cost-summary-strip";
+
+    var header = document.createElement("div");
+    header.className = "d-flex flex-wrap align-items-center justify-content-between gap-2 pb-2 mb-2 border-bottom";
+
+    var leftHead = document.createElement("div");
+    leftHead.className = "d-flex align-items-center gap-2 flex-wrap";
+    var nameEl = document.createElement("strong");
+    nameEl.className = "small";
+    nameEl.textContent = summary.game_name;
+    leftHead.appendChild(nameEl);
+
+    var costTone = {
+      paid: "text-bg-primary",
+      free: "text-bg-success",
+      unknown: "text-bg-secondary",
+      none: "text-bg-secondary"
+    }[summary.cost_state] || "text-bg-secondary";
+    var costBadge = document.createElement("span");
+    costBadge.className = "badge " + costTone;
+    costBadge.textContent = t("coststate." + summary.cost_state);
+    leftHead.appendChild(costBadge);
+
+    var completeBadge = document.createElement("span");
+    completeBadge.className = "badge " +
+      (summary.records_complete ? "text-bg-success" : "text-bg-secondary");
+    completeBadge.textContent = t(summary.records_complete ? "cost.complete" : "cost.incomplete");
+
+    header.appendChild(leftHead);
+    header.appendChild(completeBadge);
+    card.appendChild(header);
+
+    var metrics = document.createElement("div");
+    metrics.className = "d-flex flex-wrap gap-3";
+
+    function metric(labelKey, value, toneClass) {
       var div = document.createElement("div");
-      div.className = "small";
+      div.className = "cost-metric small";
       var label = document.createElement("div");
       label.className = "text-muted";
       label.textContent = t(labelKey);
       var val = document.createElement("div");
-      val.className = "fw-semibold " + (toneClass || "");
+      val.className = "fw-semibold tabular-nums " + (toneClass || "");
       val.textContent = value;
       div.appendChild(label);
       div.appendChild(val);
       return div;
     }
 
-    wrapper.appendChild(item("coststate." + summary.cost_state, "", ""));
-    wrapper.appendChild(item("cost.net_paid", money(summary.net_paid)));
+    metrics.appendChild(metric("cost.net_paid", money(summary.net_paid)));
     if (Number(summary.refunded_total) > 0) {
-      wrapper.appendChild(item("cost.refunded", money(summary.refunded_total)));
+      metrics.appendChild(metric("cost.refunded", money(summary.refunded_total), "text-warning"));
     }
-    wrapper.appendChild(item("cost.records", String(summary.record_count)));
-    wrapper.appendChild(item(
+    metrics.appendChild(metric("cost.records", String(summary.record_count)));
+    metrics.appendChild(metric(
       "cost.per_hour",
-      summary.cost_per_hour === null ? "—" : money(summary.cost_per_hour)
+      summary.cost_per_hour === null ? "—" : money(summary.cost_per_hour),
+      summary.cost_per_hour === null ? "text-muted" : "text-primary"
     ));
 
-    var stateDiv = document.createElement("div");
-    stateDiv.className = "ms-auto";
-    var stateBadge = document.createElement("span");
-    stateBadge.className = "badge " +
-      (summary.records_complete ? "text-bg-success" : "text-bg-secondary");
-    stateBadge.textContent = t(summary.records_complete ? "cost.complete" : "cost.incomplete");
-    stateDiv.appendChild(stateBadge);
-    wrapper.appendChild(stateDiv);
-
-    var label = document.createElement("div");
-    label.className = "small text-muted mt-1";
-    label.textContent = summary.game_name + " · "
-      + t("coststate." + summary.cost_state);
-    wrapper.appendChild(label);
-
-    panel.appendChild(wrapper);
+    card.appendChild(metrics);
+    panel.appendChild(card);
   }
 
   function refreshCost() {
@@ -237,12 +345,16 @@
     qs("purchase-modal-title").textContent = t(
       item ? "purchases.edit_title" : "purchases.add_title"
     );
-    if (item) {
-      qs("p-game").value = String(item.game_id);
-    } else if (state.filterGame) {
-      qs("p-game").value = String(state.filterGame);
-    }
+    qs("p-game-filter").value = "";
+    var targetId = item ? String(item.game_id) : (state.filterGame ? String(state.filterGame) : "");
+    populateGameSelect(qs("p-game"), state.games, {
+      includeAll: false,
+      keepValue: targetId || undefined,
+      filterText: ""
+    });
     qs("p-game").disabled = Boolean(item);
+    qs("p-game-filter").classList.toggle("d-none", Boolean(item));
+
     qs("p-date").value = item && item.purchase_date ? item.purchase_date : "";
     qs("p-amount").value = item ? item.paid_amount : "";
     qs("p-type").value = item ? item.purchase_type : "base";
@@ -292,17 +404,19 @@
   }
 
   function remove(item) {
-    if (!window.confirm(t("msg.confirm_purchase"))) {
-      return;
-    }
-    request("/api/purchases/" + item.purchase_id, { method: "DELETE" })
-      .then(function () {
-        toast(t("msg.purchase_deleted"), false);
-        refresh();
-      })
-      .catch(function (err) {
-        toast(t("msg.error") + ": " + err.message, true);
-      });
+    window.uiCommon.confirmDialog(t("msg.confirm_purchase")).then(function (ok) {
+      if (!ok) {
+        return;
+      }
+      request("/api/purchases/" + item.purchase_id, { method: "DELETE" })
+        .then(function () {
+          toast(t("msg.purchase_deleted"), false);
+          refresh();
+        })
+        .catch(function (err) {
+          toast(t("msg.error") + ": " + err.message, true);
+        });
+    });
   }
 
   // --- import wizard -------------------------------------------------------
@@ -317,12 +431,27 @@
     box.classList.toggle("d-none", !message);
   }
 
+  function setImportStep(step) {
+    var isPreview = step === 2;
+    qs("import-step-source").classList.toggle("d-none", isPreview);
+    qs("import-source-bar").classList.toggle("d-none", !isPreview);
+    qs("import-preview").classList.toggle("d-none", !isPreview);
+    qs("import-submit").classList.toggle("d-none", !isPreview);
+
+    var pill1 = qs("import-pill-1");
+    var pill2 = qs("import-pill-2");
+    pill1.classList.toggle("is-active", !isPreview);
+    pill1.classList.toggle("is-done", isPreview);
+    pill2.classList.toggle("is-active", isPreview);
+  }
+
   function resetImport() {
     state.preview = null;
-    qs("import-preview").classList.add("d-none");
-    qs("import-submit").classList.add("d-none");
+    state.rows = [];
+    state.importFilter = "all";
+    setImportStep(1);
     qs("import-table-body").innerHTML = "";
-    qs("import-summary").textContent = "";
+    qs("import-summary").innerHTML = "";
     qs("import-mark-all").checked = true;
     qs("import-mark-all").indeterminate = false;
     qs("import-file").value = "";
@@ -370,6 +499,7 @@
       })
       .then(function (body) {
         state.preview = body;
+        state.importFilter = "all";
         state.rows = body.items.map(function (item) {
           return {
             raw: item,
@@ -393,10 +523,12 @@
             wasDuplicate: Boolean(item.is_duplicate)
           };
         });
+        qs("import-parsed-msg").textContent = t("import.parsed_banner", {
+          n: body.summary.total_parsed
+        });
         // Only edits from here on may alter the selection.
         renderImport();
-        qs("import-preview").classList.remove("d-none");
-        qs("import-submit").classList.remove("d-none");
+        setImportStep(2);
       })
       .catch(function (err) {
         showImportError(err.message);
@@ -512,6 +644,14 @@
     }
   }
 
+  function rowMatchesFilter(row, filter) {
+    if (filter === "ready") return row.selected;
+    if (filter === "duplicate") return row.duplicate;
+    if (filter === "unmatched") return row.gameId === null || row.gameId === undefined;
+    if (filter === "foreign") return Boolean(row.raw.requires_cny_conversion) && !hasValidAmount(row);
+    return true;
+  }
+
   function syncRowVisuals() {
     // Duplicate flags and selection are recomputed for the whole batch, so
     // editing one row can change another; refresh every row's visuals in
@@ -522,6 +662,7 @@
       var row = state.rows[i];
 
       tr.classList.toggle("table-warning", row.duplicate);
+      tr.classList.toggle("d-none", !rowMatchesFilter(row, state.importFilter));
       var dupBox = tr.querySelector(".import-dup-box");
       if (row.duplicate) {
         if (!dupBox) {
@@ -585,6 +726,9 @@
     tbody.innerHTML = "";
     state.rows.forEach(function (row) {
       tbody.appendChild(renderImportRow(row));
+    });
+    qs("import-parsed-msg").textContent = t("import.parsed_banner", {
+      n: state.preview.summary.total_parsed
     });
     refreshDerived();
   }
@@ -840,8 +984,6 @@
     if (!preview) {
       return;
     }
-    // Counts reflect what is on screen right now: binding a game, filling in a
-    // conversion or splitting a duplicate changes them immediately.
     var summary = preview.summary;
     var selected = state.rows.filter(function (row) { return row.selected; }).length;
     var duplicates = state.rows.filter(function (row) { return row.duplicate; }).length;
@@ -852,23 +994,45 @@
       return Boolean(row.raw.requires_cny_conversion) && !hasValidAmount(row);
     }).length;
     var skipped = preview.skipped_reasons || {};
-    var parts = [
-      t("import.summary_total", { n: summary.total_parsed }),
-      t("import.summary_ready", { n: selected }),
-      t("import.summary_duplicate", { n: duplicates }),
-      t("import.summary_unmatched", { n: unmatched }),
-      t("import.summary_foreign", { n: foreignPending }),
-      t("import.summary_skipped", { n: summary.skipped_non_game_count }),
-      t("import.skipped_detail", {
-        wallet: skipped.wallet_funding || 0,
-        market: skipped.community_market || 0
-      })
-    ];
-    if (summary.source_rows && summary.source_rows !== summary.total_parsed) {
-      // Multi-game orders produce more import rows than source lines.
-      parts.push(t("import.summary_rows", { n: summary.source_rows }));
+
+    var box = qs("import-summary");
+    box.innerHTML = "";
+
+    function chip(filterKey, text, toneClass) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      var active = state.importFilter === filterKey;
+      btn.className = "btn btn-sm import-filter-chip " + toneClass + (active ? " active" : "");
+      btn.textContent = text;
+      btn.addEventListener("click", function () {
+        state.importFilter = filterKey;
+        syncViews();
+      });
+      return btn;
     }
-    qs("import-summary").textContent = parts.join(" · ");
+
+    box.appendChild(chip("all", t("import.filter_all", { n: summary.total_parsed }), "btn-outline-secondary"));
+    box.appendChild(chip("ready", t("import.filter_ready", { n: selected }), "btn-outline-success"));
+    if (duplicates > 0) {
+      box.appendChild(chip("duplicate", t("import.filter_duplicate", { n: duplicates }), "btn-outline-warning"));
+    }
+    if (unmatched > 0) {
+      box.appendChild(chip("unmatched", t("import.filter_unmatched", { n: unmatched }), "btn-outline-danger"));
+    }
+    if (foreignPending > 0) {
+      box.appendChild(chip("foreign", t("import.filter_foreign", { n: foreignPending }), "btn-outline-info"));
+    }
+
+    if (summary.skipped_non_game_count > 0) {
+      var skippedNote = document.createElement("span");
+      skippedNote.className = "small text-muted ms-auto";
+      skippedNote.textContent = t("import.summary_skipped", { n: summary.skipped_non_game_count }) +
+        " (" + t("import.skipped_detail", {
+          wallet: skipped.wallet_funding || 0,
+          market: skipped.community_market || 0
+        }) + ")";
+      box.appendChild(skippedNote);
+    }
   }
 
   function updateSubmit() {
@@ -962,6 +1126,21 @@
   }
 
   document.addEventListener("DOMContentLoaded", function () {
+    qs("game-filter-input").addEventListener("input", function () {
+      populateGameSelect(qs("game-select"), state.games, {
+        includeAll: true,
+        keepValue: state.filterGame || "",
+        filterText: qs("game-filter-input").value
+      });
+    });
+    qs("p-game-filter").addEventListener("input", function () {
+      var select = qs("p-game");
+      populateGameSelect(select, state.games, {
+        includeAll: false,
+        keepValue: select.value,
+        filterText: qs("p-game-filter").value
+      });
+    });
     qs("game-select").addEventListener("change", function () {
       state.filterGame = qs("game-select").value || null;
       loadPurchases().then(refreshCost);
@@ -970,6 +1149,7 @@
     qs("purchase-save").addEventListener("click", save);
     qs("import-purchases").addEventListener("click", openImport);
     qs("import-parse").addEventListener("click", parseImport);
+    qs("import-back-step").addEventListener("click", function () { setImportStep(1); });
     qs("import-submit").addEventListener("click", submitImport);
     qs("import-select-all").addEventListener("click", function () { selectAll(true); });
     qs("import-select-none").addEventListener("click", function () { selectAll(false); });

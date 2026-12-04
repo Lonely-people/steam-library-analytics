@@ -4,15 +4,65 @@
 {% block content %}
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <h1 class="h3 mb-0" data-i18n="dash.title"></h1>
-    <a href="/analytics" class="btn btn-outline-primary btn-sm" data-i18n="dash.view_analytics"></a>
+    <a href="/analytics" class="btn btn-outline-primary btn-sm d-inline-flex align-items-center gap-1">
+        <span class="ui-icon" data-icon="analytics" data-icon-size="14"></span>
+        <span data-i18n="dash.view_analytics"></span>
+    </a>
 </div>
 
 <div id="kpi-row" class="row g-3 mb-4"></div>
 
-<div class="card">
-    <div class="card-header" data-i18n="dash.sync_status"></div>
-    <div class="card-body" id="sync-panel">
-        <span class="text-muted" data-i18n="msg.loading"></span>
+<div class="row g-3">
+    <div class="col-12 col-lg-7">
+        <div class="card h-100">
+            <div class="card-header d-flex align-items-center gap-2">
+                <span class="ui-icon" data-icon="sync" data-icon-size="15"></span>
+                <span data-i18n="dash.sync_history"></span>
+            </div>
+            <div class="card-body" id="sync-panel">
+                <span class="text-muted" data-i18n="msg.loading"></span>
+            </div>
+        </div>
+    </div>
+    <div class="col-12 col-lg-5">
+        <div class="card h-100">
+            <div class="card-header d-flex align-items-center gap-2">
+                <span class="ui-icon" data-icon="sparkles" data-icon-size="15"></span>
+                <span data-i18n="dash.quick_actions"></span>
+            </div>
+            <div class="card-body d-flex flex-column gap-2">
+                <a class="quick-action-card" href="/library">
+                    <div class="kpi-icon-badge">
+                        <span class="ui-icon" data-icon="library" data-icon-size="17"></span>
+                    </div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="fw-semibold small" data-i18n="dash.action_library_title"></div>
+                        <div class="text-muted small" data-i18n="dash.action_library_desc"></div>
+                    </div>
+                    <span class="ui-icon text-muted align-self-center" data-icon="arrow-right" data-icon-size="15"></span>
+                </a>
+                <a class="quick-action-card" href="/purchases">
+                    <div class="kpi-icon-badge">
+                        <span class="ui-icon" data-icon="purchases" data-icon-size="17"></span>
+                    </div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="fw-semibold small" data-i18n="dash.action_purchases_title"></div>
+                        <div class="text-muted small" data-i18n="dash.action_purchases_desc"></div>
+                    </div>
+                    <span class="ui-icon text-muted align-self-center" data-icon="arrow-right" data-icon-size="15"></span>
+                </a>
+                <a class="quick-action-card" href="/analytics">
+                    <div class="kpi-icon-badge">
+                        <span class="ui-icon" data-icon="analytics" data-icon-size="17"></span>
+                    </div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="fw-semibold small" data-i18n="dash.action_analytics_title"></div>
+                        <div class="text-muted small" data-i18n="dash.action_analytics_desc"></div>
+                    </div>
+                    <span class="ui-icon text-muted align-self-center" data-icon="arrow-right" data-icon-size="15"></span>
+                </a>
+            </div>
+        </div>
     </div>
 </div>
 {% endblock %}

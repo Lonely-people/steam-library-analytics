@@ -7,6 +7,30 @@
 (function () {
   "use strict";
 
+  function showAlert(box, toneClass, iconName, text) {
+    box.className = "alert " + toneClass + " alert-dismissible fade show d-flex align-items-center gap-2";
+    box.setAttribute("role", "alert");
+    box.textContent = "";
+    if (window.uiCommon && typeof window.uiCommon.createIcon === "function") {
+      var iconWrap = document.createElement("span");
+      iconWrap.className = "ui-icon";
+      var svg = window.uiCommon.createIcon(iconName, 16);
+      if (svg) {
+        iconWrap.appendChild(svg);
+        box.appendChild(iconWrap);
+      }
+    }
+    var msg = document.createElement("span");
+    msg.className = "flex-grow-1";
+    msg.textContent = text;
+    var close = document.createElement("button");
+    close.type = "button";
+    close.className = "btn-close";
+    close.setAttribute("data-bs-dismiss", "alert");
+    box.appendChild(msg);
+    box.appendChild(close);
+  }
+
   function logout() {
     var button = document.getElementById("steam-logout");
     if (button) {
@@ -25,8 +49,7 @@
         }
         var box = document.getElementById("login-notice");
         if (box) {
-          box.className = "alert alert-danger";
-          box.textContent = window.i18n.t("auth.logout_failed");
+          showAlert(box, "alert-danger", "warning", window.i18n.t("auth.logout_failed"));
         }
       });
   }
@@ -57,11 +80,20 @@
         if (!box) {
           return;
         }
+        if (!notice.ok && notice.key === "login.error_privacy" &&
+            window.uiCommon && typeof window.uiCommon.showPrivacyHelpAlert === "function") {
+          window.uiCommon.showPrivacyHelpAlert(box);
+          return;
+        }
         var text = notice.ok
           ? window.i18n.t(notice.key, { n: notice.fetched_count || 0 })
           : window.i18n.t(notice.key);
-        box.className = "alert " + (notice.ok ? "alert-success" : "alert-warning");
-        box.textContent = text;
+        showAlert(
+          box,
+          notice.ok ? "alert-success" : "alert-warning",
+          notice.ok ? "check" : "warning",
+          text
+        );
       })
       .catch(function () { /* keep the page usable without the notice */ });
   }

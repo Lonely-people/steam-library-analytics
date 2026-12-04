@@ -4,7 +4,7 @@ Transaction and idempotency behaviour is exercised against the real
 openGauss instance by tests/sync_check.py; these tests cover pure logic.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime, timedelta, timezone
 
 from services import sync_service
 from services.steam_api import OwnedGame
@@ -62,6 +62,70 @@ def test_iso_serialises_timestamp_for_the_browser():
 
 def test_iso_keeps_none_for_running_syncs():
     assert sync_service._iso(None) is None
+
+
+def test_iso_attaches_default_tz_only_when_naive():
+    utc_naive = datetime(2026, 12, 4, 12, 23, 28)
+    aware_plus8 = datetime(2026, 12, 4, 20, 23, 28, tzinfo=timezone(timedelta(hours=8)))
+
+    assert sync_service._iso(utc_naive, UTC) == "2026-12-04T12:23:28+00:00"
+    assert sync_service._iso(aware_plus8, UTC) == "2026-12-04T20:23:28+08:00"
+
+
+def test_latest_sync_logs_tags_timestamps_with_db_timezone(monkeypatch):
+    rows = [
+        (2, datetime(2026, 12, 4, 12, 25, 0), None, "running", 0, None, 0),
+        (1, datetime(2026, 12, 4, 20, 23, 25), datetime(2026, 12, 4, 20, 23, 28), "success", 12, None, 28800),
+    ]
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, sql, params=()):
+            self.sql = sql
+            self.params = params
+
+        def fetchall(self):
+            return rows
+
+    class FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(sync_service, "get_connection", lambda: FakeConn())
+
+    items = sync_service.latest_sync_logs(limit=5)
+    assert items == [
+        {
+            "sync_id": 2,
+            "sync_started_at": "2026-12-04T12:25:00+00:00",
+            "sync_finished_at": None,
+            "status": "running",
+            "fetched_count": 0,
+            "message": None,
+        },
+        {
+            "sync_id": 1,
+            "sync_started_at": "2026-12-04T20:23:25+08:00",
+            "sync_finished_at": "2026-12-04T20:23:28+08:00",
+            "status": "success",
+            "fetched_count": 12,
+            "message": None,
+        },
+    ]
 
 
 def test_sync_returns_failed_when_database_unreachable(monkeypatch):

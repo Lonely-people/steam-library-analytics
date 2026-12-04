@@ -3,15 +3,23 @@
 
 {% block content %}
 {% if not steam_user %}
-<div id="guest-banner" class="alert alert-info d-flex justify-content-between align-items-start gap-3">
-    <div>
-        <strong data-i18n="guest.title"></strong>
-        <div class="small mt-1" data-i18n="guest.body"></div>
-        <div class="small mt-1" data-i18n="guest.purchases_note"></div>
+<div id="guest-banner" class="guest-hero-banner d-flex justify-content-between align-items-start gap-3">
+    <div class="d-flex gap-3 align-items-start">
+        <div class="kpi-icon-badge d-none d-sm-inline-flex mt-1">
+            <span class="ui-icon" data-icon="steam" data-icon-size="18"></span>
+        </div>
+        <div>
+            <strong data-i18n="guest.title"></strong>
+            <div class="small text-body-secondary mt-1" data-i18n="guest.body"></div>
+            <div class="small text-body-secondary mt-1" data-i18n="guest.purchases_note"></div>
+        </div>
     </div>
-    <div class="d-flex gap-2">
-        <a class="btn btn-primary btn-sm text-nowrap" href="/auth/steam/login"
-           aria-describedby="steam-shared-library-note" data-i18n="auth.login"></a>
+    <div class="d-flex align-items-center gap-2 flex-shrink-0">
+        <a class="btn btn-primary btn-sm text-nowrap d-inline-flex align-items-center gap-1"
+           href="/auth/steam/login" aria-describedby="steam-shared-library-note">
+            <span class="ui-icon" data-icon="steam" data-icon-size="14"></span>
+            <span data-i18n="auth.login"></span>
+        </a>
         <button type="button" id="guest-dismiss" class="btn-close" aria-label="close"></button>
     </div>
 </div>
@@ -20,30 +28,70 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
     <div>
         <h1 class="h3 mb-0" data-i18n="library.title"></h1>
-        <small id="total-count" class="text-muted"></small>
+        <small id="total-count" class="text-muted tabular-nums"></small>
     </div>
     <div class="d-flex flex-wrap gap-2">
-        <button id="achievements-button" type="button" class="btn btn-outline-primary d-none"
-                data-i18n="library.achievements"></button>
-        <button id="enrich-button" type="button" class="btn btn-outline-primary d-none"
-                data-i18n="library.enrich"></button>
-        <button id="sync-button" type="button" class="btn btn-outline-secondary"
-                data-i18n="library.sync"></button>
-        <button id="add-button" type="button" class="btn btn-primary"
-                data-i18n="library.add"></button>
+        <button id="achievements-button" type="button"
+                class="btn btn-outline-primary btn-sm d-none d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="trophy" data-icon-size="14"></span>
+            <span class="btn-label" data-i18n="library.achievements"></span>
+        </button>
+        <button id="enrich-button" type="button"
+                class="btn btn-outline-primary btn-sm d-none d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="sparkles" data-icon-size="14"></span>
+            <span class="btn-label" data-i18n="library.enrich"></span>
+        </button>
+        <button id="sync-button" type="button"
+                class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="sync" data-icon-size="14"></span>
+            <span class="btn-label" data-i18n="library.sync"></span>
+        </button>
+        <button id="add-button" type="button"
+                class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="plus" data-icon-size="14"></span>
+            <span class="btn-label" data-i18n="library.add"></span>
+        </button>
     </div>
 </div>
 
-<div id="achievements-progress" class="d-none mb-3">
-    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+<div id="library-privacy-notice" class="d-none mb-3"></div>
+
+<div id="achievements-progress" class="batch-progress-card d-none mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+        <span class="small fw-semibold d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="trophy" data-icon-size="14"></span>
+            <span data-i18n="library.achievements"></span>
+        </span>
+        <div class="d-inline-flex align-items-center gap-2">
+            <span id="achievements-pct" class="badge text-bg-primary tabular-nums">0%</span>
+            <button id="achievements-close" type="button"
+                    class="btn-close batch-progress-close d-none"
+                    data-i18n-title="library.batch_close"
+                    aria-label="close"></button>
+        </div>
+    </div>
+    <div class="progress" style="height: 8px;" role="progressbar" aria-valuemin="0" aria-valuemax="100">
         <div id="achievements-bar" class="progress-bar progress-bar-striped progress-bar-animated"
              style="width: 0%"></div>
     </div>
     <small id="achievements-status" class="text-muted d-block mt-1"></small>
 </div>
 
-<div id="enrich-progress" class="d-none mb-3">
-    <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+<div id="enrich-progress" class="batch-progress-card d-none mb-3">
+    <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
+        <span class="small fw-semibold d-inline-flex align-items-center gap-1">
+            <span class="ui-icon" data-icon="sparkles" data-icon-size="14"></span>
+            <span data-i18n="library.enrich"></span>
+        </span>
+        <div class="d-inline-flex align-items-center gap-2">
+            <span id="enrich-pct" class="badge text-bg-primary tabular-nums">0%</span>
+            <button id="enrich-close" type="button"
+                    class="btn-close batch-progress-close d-none"
+                    data-i18n-title="library.batch_close"
+                    aria-label="close"></button>
+        </div>
+    </div>
+    <div class="progress" style="height: 8px;" role="progressbar" aria-valuemin="0" aria-valuemax="100">
         <div id="enrich-bar" class="progress-bar progress-bar-striped progress-bar-animated"
              style="width: 0%"></div>
     </div>
@@ -53,23 +101,28 @@
 
 <form id="search-form" class="card card-body mb-3">
     <div class="row g-2 align-items-end">
-        <div class="col-12 col-md-5">
-            <label class="form-label" for="filter-search" data-i18n="library.search"></label>
-            <input id="filter-search" type="search" class="form-control"
-                   data-i18n-placeholder="library.search">
+        <div class="col-12 col-lg-3">
+            <label class="form-label small mb-1" for="filter-search" data-i18n="library.search"></label>
+            <div class="input-group input-group-sm">
+                <span class="input-group-text">
+                    <span class="ui-icon" data-icon="search" data-icon-size="14"></span>
+                </span>
+                <input id="filter-search" type="search" class="form-control"
+                       data-i18n-placeholder="library.search">
+            </div>
         </div>
-        <div class="col-6 col-md-2">
-            <label class="form-label" for="filter-source" data-i18n="library.filter.source"></label>
-            <select id="filter-source" class="form-select">
+        <div class="col-6 col-md-3 col-lg-2">
+            <label class="form-label small mb-1" for="filter-source" data-i18n="library.filter.source"></label>
+            <select id="filter-source" class="form-select form-select-sm">
                 <option value="" data-i18n="library.any"></option>
                 <option value="steam" data-i18n="source.steam"></option>
                 <option value="manual" data-i18n="source.manual"></option>
             </select>
         </div>
-        <div class="col-6 col-md-2">
-            <label class="form-label" for="filter-acquisition"
+        <div class="col-6 col-md-3 col-lg-2">
+            <label class="form-label small mb-1" for="filter-acquisition"
                    data-i18n="library.filter.acquisition"></label>
-            <select id="filter-acquisition" class="form-select">
+            <select id="filter-acquisition" class="form-select form-select-sm">
                 <option value="" data-i18n="library.any"></option>
                 <option value="paid" data-i18n="status.paid"></option>
                 <option value="free_to_play" data-i18n="status.free_to_play"></option>
@@ -78,23 +131,45 @@
                 <option value="unknown" data-i18n="status.unknown"></option>
             </select>
         </div>
-        <div class="col-12 col-md-3 d-flex flex-column gap-1">
-            <div class="form-check">
+        <div class="col-6 col-md-3 col-lg-2">
+            <label class="form-label small mb-1" for="filter-genre" data-i18n="library.filter.genre"></label>
+            <select id="filter-genre" class="form-select form-select-sm">
+                <option value="" data-i18n="library.any"></option>
+                <option value="0" data-i18n="library.genre_uncategorised"></option>
+            </select>
+        </div>
+        <div class="col-6 col-md-3 col-lg-2">
+            <label class="form-label small mb-1" for="filter-sort" data-i18n="library.filter.sort"></label>
+            <select id="filter-sort" class="form-select form-select-sm">
+                <option value="name_asc" data-i18n="sort.name_asc"></option>
+                <option value="playtime_desc" data-i18n="sort.playtime_desc"></option>
+                <option value="playtime_asc" data-i18n="sort.playtime_asc"></option>
+                <option value="purchases_desc" data-i18n="sort.purchases_desc"></option>
+                <option value="achievements_desc" data-i18n="sort.achievements_desc"></option>
+            </select>
+        </div>
+        <div class="col-12 col-lg-1 d-flex flex-lg-column justify-content-between align-items-center align-items-lg-stretch gap-2">
+            <div class="form-check mb-0">
                 <input id="filter-hidden" class="form-check-input" type="checkbox">
-                <label class="form-check-label" for="filter-hidden"
+                <label class="form-check-label small text-nowrap" for="filter-hidden"
                        data-i18n="library.filter.include_hidden"></label>
             </div>
-            <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-primary btn-sm flex-fill"
+            <div class="d-flex gap-1">
+                <button type="submit" class="btn btn-primary btn-sm flex-fill text-nowrap"
                         data-i18n="library.search_btn"></button>
-                <button type="button" id="reset-button" class="btn btn-outline-secondary btn-sm flex-fill"
-                        data-i18n="library.reset"></button>
+                <button type="button" id="reset-button" class="btn btn-outline-secondary btn-sm"
+                        data-i18n-title="library.reset" aria-label="reset">
+                    <span class="ui-icon" data-icon="reset" data-icon-size="14"></span>
+                </button>
             </div>
         </div>
     </div>
 </form>
 
-<div id="loading" class="text-muted small d-none" data-i18n="msg.loading"></div>
+<div id="loading" class="d-none align-items-center gap-2 text-muted small mb-2">
+    <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+    <span data-i18n="msg.loading"></span>
+</div>
 
 <div class="table-responsive">
     <table class="table table-hover align-middle">
@@ -102,10 +177,10 @@
         <tr>
             <th data-i18n="col.name"></th>
             <th data-i18n="col.genres"></th>
-            <th data-i18n="col.minutes"></th>
+            <th class="text-end" data-i18n="col.minutes"></th>
             <th data-i18n="col.acquisition"></th>
             <th data-i18n="col.achievements"></th>
-            <th data-i18n="col.purchases"></th>
+            <th class="text-center" data-i18n="col.purchases"></th>
             <th data-i18n="col.actions"></th>
         </tr>
         </thead>
@@ -113,10 +188,41 @@
     </table>
 </div>
 
-<div class="d-flex justify-content-between align-items-center">
-    <button id="prev-page" type="button" class="btn btn-outline-secondary btn-sm">‹</button>
-    <span id="page-info" class="text-muted small"></span>
-    <button id="next-page" type="button" class="btn btn-outline-secondary btn-sm">›</button>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="d-flex align-items-center gap-2 small text-muted">
+        <span id="page-range" class="tabular-nums"></span>
+        <span class="d-inline-flex align-items-center gap-1">
+            <label for="page-size" class="mb-0" data-i18n="library.per_page"></label>
+            <select id="page-size" class="form-select form-select-sm w-auto">
+                <option value="20" selected>20</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+            </select>
+        </span>
+    </div>
+    <nav aria-label="Library pagination">
+        <ul class="pagination pagination-sm mb-0 align-items-center gap-1">
+            <li class="page-item">
+                <button id="first-page" type="button" class="page-link rounded" aria-label="first">
+                    <span class="ui-icon" data-icon="chevrons-left" data-icon-size="14"></span>
+                </button>
+            </li>
+            <li class="page-item">
+                <button id="prev-page" type="button" class="page-link rounded">‹</button>
+            </li>
+            <li class="page-item disabled">
+                <span id="page-info" class="page-link border-0 bg-transparent text-body-secondary tabular-nums"></span>
+            </li>
+            <li class="page-item">
+                <button id="next-page" type="button" class="page-link rounded">›</button>
+            </li>
+            <li class="page-item">
+                <button id="last-page" type="button" class="page-link rounded" aria-label="last">
+                    <span class="ui-icon" data-icon="chevrons-right" data-icon-size="14"></span>
+                </button>
+            </li>
+        </ul>
+    </nav>
 </div>
 
 <div class="modal fade" id="editor-modal" tabindex="-1" aria-hidden="true">

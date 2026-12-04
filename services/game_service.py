@@ -24,6 +24,18 @@ SOURCE_MANUAL = "manual"
 
 ACQUISITION_TYPES = ("unknown", "paid", "free_to_play", "free_claimed", "gift")
 
+SORT_OPTIONS = {
+    "name_asc": "g.game_name ASC, g.game_id ASC",
+    "playtime_desc": "COALESCE(e.play_minutes, 0) DESC, g.game_name ASC",
+    "playtime_asc": "COALESCE(e.play_minutes, 0) ASC, g.game_name ASC",
+    "purchases_desc": "purchase_count DESC, g.game_name ASC",
+    "achievements_desc": (
+        "(CASE WHEN e.achievements_total > 0 "
+        "THEN e.achievements_unlocked * 1.0 / e.achievements_total ELSE -1 END) DESC, "
+        "COALESCE(e.achievements_unlocked, -1) DESC, g.game_name ASC"
+    ),
+}
+
 
 class GameError(Exception):
     """Base class for game-service errors."""
@@ -62,7 +74,7 @@ class GameRecord:
     purchase_records_complete: bool
     is_hidden: bool
     purchase_count: int
-    genres: tuple[dict[str, str], ...] = ()
+    genres: tuple[dict[str, Any], ...] = ()
 
 
 _LIST_SELECT = """
@@ -73,7 +85,7 @@ SELECT g.game_id, g.steam_appid, g.game_name, g.developer, g.image_url,
        COALESCE(e.purchase_records_complete, FALSE),
        COALESCE(e.is_hidden, FALSE),
        COALESCE((SELECT count(*) FROM steam.purchases p
-                 WHERE p.library_id = e.library_id), 0)
+                 WHERE p.library_id = e.library_id), 0) AS purchase_count
 FROM steam.games g
 LEFT JOIN steam.library_entries e ON e.game_id = g.game_id
 """
@@ -82,7 +94,7 @@ LEFT JOIN steam.library_entries e ON e.game_id = g.game_id
 # json_agg/json_build_object support is not guaranteed across versions, and
 # a failure there would break the whole game list.
 _GENRES_FOR_GAMES_SQL = """
-SELECT gg.game_id, gr.name_zh, gr.name_en, gr.steam_genre_id
+SELECT gg.game_id, gr.genre_id, gr.name_zh, gr.name_en, gr.steam_genre_id
 FROM steam.game_genres gg
 JOIN steam.genres gr ON gr.genre_id = gg.genre_id
 WHERE gg.game_id IN ({placeholders})
@@ -90,7 +102,7 @@ ORDER BY gr.name_en
 """
 
 
-def _genres_by_game(game_ids: list[int]) -> dict[int, tuple[dict[str, str], ...]]:
+def _genres_by_game(game_ids: list[int]) -> dict[int, tuple[dict[str, Any], ...]]:
     if not game_ids:
         return {}
     placeholders = ", ".join(["%s"] * len(game_ids))
@@ -104,10 +116,11 @@ def _genres_by_game(game_ids: list[int]) -> dict[int, tuple[dict[str, str], ...]
     finally:
         conn.close()
 
-    grouped: dict[int, list[dict[str, str]]] = {}
-    for game_id, name_zh, name_en, steam_genre_id in rows:
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for game_id, genre_id, name_zh, name_en, steam_genre_id in rows:
         grouped.setdefault(game_id, []).append(
             {
+                "genre_id": genre_id,
                 "name_zh": name_zh or "",
                 "name_en": name_en or "",
                 "steam_genre_id": steam_genre_id or "",
@@ -142,7 +155,9 @@ def list_games(
     search: str | None = None,
     source: str | None = None,
     acquisition_type: str | None = None,
+    genre_id: int | None = None,
     include_hidden: bool = False,
+    sort: str = "name_asc",
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[GameRecord], int]:
@@ -151,6 +166,9 @@ def list_games(
     Search is a case-insensitive substring match on the game name. Hidden
     games are excluded unless explicitly requested.
     """
+    if sort not in SORT_OPTIONS:
+        raise GameValidationError("invalid sort option")
+
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
 
@@ -172,8 +190,22 @@ def list_games(
             raise GameValidationError("invalid acquisition_type filter")
         conditions.append("e.acquisition_type = %s")
         params.append(acquisition_type)
+    if genre_id is not None:
+        if genre_id < 0:
+            raise GameValidationError("invalid genre_id filter")
+        if genre_id == 0:
+            conditions.append(
+                "NOT EXISTS (SELECT 1 FROM steam.game_genres gg WHERE gg.game_id = g.game_id)"
+            )
+        else:
+            conditions.append(
+                "EXISTS (SELECT 1 FROM steam.game_genres gg "
+                "WHERE gg.game_id = g.game_id AND gg.genre_id = %s)"
+            )
+            params.append(genre_id)
 
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    order_by = SORT_OPTIONS[sort]
 
     conn = get_connection()
     try:
@@ -181,7 +213,7 @@ def list_games(
             cur.execute(f"SELECT count(*) FROM ({_LIST_SELECT}{where}) AS filtered", params)
             total = cur.fetchone()[0]
             cur.execute(
-                f"{_LIST_SELECT}{where} ORDER BY g.game_name LIMIT %s OFFSET %s",
+                f"{_LIST_SELECT}{where} ORDER BY {order_by} LIMIT %s OFFSET %s",
                 [*params, limit, offset],
             )
             rows = cur.fetchall()
@@ -190,6 +222,26 @@ def list_games(
 
     genres = _genres_by_game([r[0] for r in rows])
     return [_row_to_record(r, genres.get(r[0], ())) for r in rows], total
+
+
+def list_genres() -> list[dict[str, Any]]:
+    """Return distinct genres linked to at least one game for filter dropdowns."""
+    conn = get_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT DISTINCT gr.genre_id, gr.name_zh, gr.name_en "
+                "FROM steam.genres gr "
+                "JOIN steam.game_genres gg ON gg.genre_id = gr.genre_id "
+                "ORDER BY gr.name_en"
+            )
+            rows = cur.fetchall()
+    finally:
+        conn.close()
+    return [
+        {"genre_id": row[0], "name_zh": row[1] or "", "name_en": row[2] or ""}
+        for row in rows
+    ]
 
 
 def get_game(game_id: int) -> GameRecord:
