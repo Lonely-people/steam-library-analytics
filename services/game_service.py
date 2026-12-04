@@ -150,12 +150,22 @@ def _row_to_record(row, genres=()) -> GameRecord:
     )
 
 
+_STORE_FREE_COND = (
+    "g.is_free_to_play = TRUE "
+    "AND COALESCE(e.acquisition_type, 'unknown') = 'unknown' "
+    "AND NOT EXISTS ("
+    "SELECT 1 FROM steam.purchases p WHERE p.library_id = e.library_id"
+    ")"
+)
+
+
 def list_games(
     *,
     search: str | None = None,
     source: str | None = None,
     acquisition_type: str | None = None,
     genre_id: int | None = None,
+    free_unknown_only: bool = False,
     include_hidden: bool = False,
     sort: str = "name_asc",
     limit: int = 50,
@@ -203,6 +213,8 @@ def list_games(
                 "WHERE gg.game_id = g.game_id AND gg.genre_id = %s)"
             )
             params.append(genre_id)
+    if free_unknown_only:
+        conditions.append(_STORE_FREE_COND)
 
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
     order_by = SORT_OPTIONS[sort]
@@ -376,6 +388,44 @@ def _clean_game_ids(game_ids: Any) -> list[int]:
     return cleaned
 
 
+def _apply_entry_updates(
+    cur,
+    ids: list[int],
+    *,
+    acquisition_type: str | None,
+    purchase_records_complete: bool | None,
+) -> None:
+    """Ensure library_entries rows exist for ``ids`` and apply column updates."""
+    placeholders = ", ".join(["%s"] * len(ids))
+    set_clauses: list[str] = []
+    set_params: list[Any] = []
+    if acquisition_type is not None:
+        set_clauses.append("acquisition_type = %s")
+        set_params.append(acquisition_type)
+    if purchase_records_complete is not None:
+        set_clauses.append("purchase_records_complete = %s")
+        set_params.append(purchase_records_complete)
+    set_clauses.append("updated_at = now()")
+
+    cur.execute(
+        f"SELECT game_id FROM steam.library_entries WHERE game_id IN ({placeholders})",
+        tuple(ids),
+    )
+    existing_entries = {row[0] for row in cur.fetchall()}
+    for game_id in ids:
+        if game_id not in existing_entries:
+            cur.execute(
+                "INSERT INTO steam.library_entries (game_id) VALUES (%s)",
+                (game_id,),
+            )
+
+    cur.execute(
+        f"UPDATE steam.library_entries SET {', '.join(set_clauses)} "
+        f"WHERE game_id IN ({placeholders})",
+        (*set_params, *ids),
+    )
+
+
 def bulk_update_games(
     game_ids: Any,
     *,
@@ -394,16 +444,6 @@ def bulk_update_games(
         raise GameValidationError("purchase_records_complete must be a boolean")
 
     placeholders = ", ".join(["%s"] * len(ids))
-    set_clauses: list[str] = []
-    set_params: list[Any] = []
-    if acquisition_type is not None:
-        set_clauses.append("acquisition_type = %s")
-        set_params.append(acquisition_type)
-    if purchase_records_complete is not None:
-        set_clauses.append("purchase_records_complete = %s")
-        set_params.append(purchase_records_complete)
-    set_clauses.append("updated_at = now()")
-
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
@@ -414,23 +454,55 @@ def bulk_update_games(
             found = {row[0] for row in cur.fetchall()}
             if len(found) != len(ids):
                 raise GameNotFoundError("game not found")
-
-            cur.execute(
-                f"SELECT game_id FROM steam.library_entries WHERE game_id IN ({placeholders})",
-                tuple(ids),
+            _apply_entry_updates(
+                cur,
+                ids,
+                acquisition_type=acquisition_type,
+                purchase_records_complete=purchase_records_complete,
             )
-            existing_entries = {row[0] for row in cur.fetchall()}
-            for game_id in ids:
-                if game_id not in existing_entries:
-                    cur.execute(
-                        "INSERT INTO steam.library_entries (game_id) VALUES (%s)",
-                        (game_id,),
-                    )
+    finally:
+        conn.close()
+    return len(ids)
 
+
+def count_store_free_candidates() -> int:
+    """Count visible store-free games still marked unknown with no purchase records."""
+    conn = get_connection()
+    try:
+        with conn, conn.cursor() as cur:
             cur.execute(
-                f"UPDATE steam.library_entries SET {', '.join(set_clauses)} "
-                f"WHERE game_id IN ({placeholders})",
-                (*set_params, *ids),
+                "SELECT count(*) "
+                "FROM steam.games g "
+                "LEFT JOIN steam.library_entries e ON e.game_id = g.game_id "
+                f"WHERE COALESCE(e.is_hidden, FALSE) = FALSE AND {_STORE_FREE_COND}"
+            )
+            return int(cur.fetchone()[0])
+    finally:
+        conn.close()
+
+
+def apply_store_free_candidates(*, mark_records_complete: Any = True) -> int:
+    """Set visible store-free unknown games without purchases to free_to_play."""
+    if not isinstance(mark_records_complete, bool):
+        raise GameValidationError("mark_records_complete must be a boolean")
+
+    conn = get_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT g.game_id "
+                "FROM steam.games g "
+                "LEFT JOIN steam.library_entries e ON e.game_id = g.game_id "
+                f"WHERE COALESCE(e.is_hidden, FALSE) = FALSE AND {_STORE_FREE_COND}"
+            )
+            ids = [row[0] for row in cur.fetchall()]
+            if not ids:
+                return 0
+            _apply_entry_updates(
+                cur,
+                ids,
+                acquisition_type="free_to_play",
+                purchase_records_complete=True if mark_records_complete else None,
             )
     finally:
         conn.close()

@@ -158,11 +158,24 @@ def main() -> int:
     print("\n=== steam game cannot be deleted, only hidden ===")
     with transaction() as cur:
         cur.execute(
-            "INSERT INTO steam.games (steam_appid, game_name, source) "
-            "VALUES (990500001, %s, 'steam') RETURNING game_id",
+            "INSERT INTO steam.games (steam_appid, game_name, is_free_to_play, source) "
+            "VALUES (990500001, %s, TRUE, 'steam') RETURNING game_id",
             (f"{PREFIX} Synced Game",),
         )
         steam_game_id = cur.fetchone()[0]
+        cur.execute("INSERT INTO steam.library_entries (game_id) VALUES (%s)", (steam_game_id,))
+
+    print("\n=== store-free candidates count and filter ===")
+    before_free = client.get("/api/games/free-candidates").get_json()["count"]
+    assert before_free >= 1
+    filtered_free = client.get(
+        "/api/games",
+        query_string={"search": PREFIX, "free_unknown_only": "true"},
+    ).get_json()
+    assert any(i["game_id"] == steam_game_id for i in filtered_free["items"])
+    # Do not run global apply-store-free here because it intentionally updates
+    # all visible store-free candidates, including real library rows.
+
     r = client.delete(f"/api/games/{steam_game_id}")
     show("DELETE steam game", r)
     assert r.status_code == 200 and r.get_json()["outcome"] == "hidden"

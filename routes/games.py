@@ -92,6 +92,7 @@ def list_games():
             source=request.args.get("source"),
             acquisition_type=request.args.get("acquisition_type"),
             genre_id=genre_id,
+            free_unknown_only=_as_bool(request.args.get("free_unknown_only")),
             include_hidden=_as_bool(request.args.get("include_hidden")),
             sort=sort,
             limit=limit,
@@ -163,6 +164,28 @@ def bulk_update_games():
         )
     except game_service.GameNotFoundError as exc:
         return _error(exc.message, 404)
+    except game_service.GameValidationError as exc:
+        return _error(exc.message, 400)
+    return jsonify({"updated_count": updated})
+
+
+@bp.get("/games/free-candidates")
+def free_candidates():
+    return jsonify({"count": game_service.count_store_free_candidates()})
+
+
+@bp.post("/games/apply-store-free")
+def apply_store_free():
+    data = request.get_json(silent=True)
+    if data is None:
+        data = {}
+    if not isinstance(data, dict):
+        return _error("request body must be a JSON object", 400)
+    mark_complete = data.get("mark_records_complete", True)
+    try:
+        updated = game_service.apply_store_free_candidates(
+            mark_records_complete=mark_complete
+        )
     except game_service.GameValidationError as exc:
         return _error(exc.message, 400)
     return jsonify({"updated_count": updated})

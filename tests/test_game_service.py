@@ -197,3 +197,132 @@ def test_bulk_update_route_handles_success_and_errors(monkeypatch):
         json={"game_ids": [999], "acquisition_type": "gift"},
     )
     assert missing.status_code == 404
+
+
+def test_list_games_applies_free_unknown_filter(monkeypatch):
+    executed = []
+
+    class FakeCursor:
+        def execute(self, sql, params=None):
+            executed.append((sql, params))
+
+        def fetchone(self):
+            return (0,)
+
+        def fetchall(self):
+            return []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(game_service, "get_connection", lambda: FakeConn())
+    game_service.list_games(free_unknown_only=True)
+    assert any(
+        "is_free_to_play = TRUE" in sql and "NOT EXISTS" in sql and "steam.purchases" in sql
+        for sql, _ in executed
+    )
+
+
+def test_apply_store_free_candidates_validation_and_updates(monkeypatch):
+    with pytest.raises(game_service.GameValidationError):
+        game_service.apply_store_free_candidates(mark_records_complete="yes")
+
+    executed = []
+    candidate_rows = [(11,), (12,)]
+
+    class FakeCursor:
+        def execute(self, sql, params=None):
+            executed.append((sql, params))
+            if "SELECT g.game_id" in sql:
+                self._rows = list(candidate_rows)
+            elif "FROM steam.library_entries" in sql:
+                self._rows = [(11,), (12,)]
+            else:
+                self._rows = []
+
+        def fetchall(self):
+            return self._rows
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(game_service, "get_connection", lambda: FakeConn())
+    assert game_service.apply_store_free_candidates(mark_records_complete=True) == 2
+    assert any(
+        "UPDATE steam.library_entries SET acquisition_type = %s, purchase_records_complete = %s" in sql
+        and params == ("free_to_play", True, 11, 12)
+        for sql, params in executed
+    )
+
+    executed.clear()
+    assert game_service.apply_store_free_candidates(mark_records_complete=False) == 2
+    assert any(
+        "UPDATE steam.library_entries SET acquisition_type = %s, updated_at = now()" in sql
+        and params == ("free_to_play", 11, 12)
+        for sql, params in executed
+    )
+
+    candidate_rows.clear()
+    executed.clear()
+    assert game_service.apply_store_free_candidates() == 0
+    assert not any("UPDATE steam.library_entries" in sql for sql, _ in executed)
+
+
+def test_store_free_routes(monkeypatch):
+    from app import create_app
+
+    app = create_app()
+    app.config["TESTING"] = True
+    client = app.test_client()
+
+    monkeypatch.setattr(game_service, "count_store_free_candidates", lambda: 3)
+    resp = client.get("/api/games/free-candidates")
+    assert resp.status_code == 200
+    assert resp.get_json() == {"count": 3}
+
+    seen = {}
+
+    def fake_apply(*, mark_records_complete=True):
+        seen["flag"] = mark_records_complete
+        return 3
+
+    monkeypatch.setattr(game_service, "apply_store_free_candidates", fake_apply)
+    apply_resp = client.post("/api/games/apply-store-free", json={})
+    assert apply_resp.status_code == 200
+    assert apply_resp.get_json() == {"updated_count": 3}
+    assert seen["flag"] is True
+
+    bad_resp = client.post("/api/games/apply-store-free", json=["nope"])
+    assert bad_resp.status_code == 400

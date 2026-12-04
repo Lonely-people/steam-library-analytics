@@ -5,7 +5,18 @@
   var GUEST_DISMISS_KEY = "steam_library_guest_dismissed";
   var ACQUISITION_VALUES = ["unknown", "paid", "free_to_play", "free_claimed", "gift"];
   var FREE_ACQUISITION_VALUES = { free_to_play: true, free_claimed: true, gift: true };
-  var state = { limit: 20, offset: 0, total: 0, filters: {}, genres: [], items: [], selected: {} };
+  var state = {
+    limit: 20,
+    offset: 0,
+    total: 0,
+    filters: {},
+    genres: [],
+    items: [],
+    selected: {},
+    freeUnknownOnly: false,
+    freeCandidates: 0,
+    freeBannerDismissed: false
+  };
   var editingId = null;
   var skippedGames = [];
 
@@ -35,6 +46,7 @@
       source: qs("filter-source").value,
       acquisition_type: qs("filter-acquisition").value,
       genre_id: qs("filter-genre").value,
+      free_unknown_only: state.freeUnknownOnly ? "true" : "",
       sort: qs("filter-sort").value || "name_asc",
       include_hidden: qs("filter-hidden").checked ? "true" : ""
     };
@@ -219,6 +231,14 @@
       select.appendChild(option);
     });
     select.value = game.acquisition_type;
+
+    var hint = null;
+    if (game.is_free_to_play === true && game.acquisition_type === "unknown") {
+      hint = document.createElement("div");
+      hint.className = "acq-store-hint";
+      hint.textContent = t("library.store_free_hint");
+    }
+
     select.addEventListener("change", function () {
       var prev = game.acquisition_type;
       var next = select.value;
@@ -236,7 +256,12 @@
           game.acquisition_type = updated.acquisition_type;
           select.value = updated.acquisition_type;
           select.className = "form-select form-select-sm acq-inline-select " + acqToneClass(updated.acquisition_type);
+          if (hint && updated.acquisition_type !== "unknown") {
+            hint.remove();
+            hint = null;
+          }
           toast(t("msg.updated"), false);
+          loadFreeCandidates();
         })
         .catch(function (err) {
           select.value = prev;
@@ -248,6 +273,9 @@
         });
     });
     acq.appendChild(select);
+    if (hint) {
+      acq.appendChild(hint);
+    }
     return acq;
   }
 
@@ -513,6 +541,13 @@
     qs("field-name").value = game ? game.game_name : "";
     qs("field-developer").value = game && game.developer ? game.developer : "";
     qs("field-acquisition").value = game ? game.acquisition_type : "unknown";
+    var acqHint = qs("field-acquisition-hint");
+    if (acqHint) {
+      acqHint.classList.toggle(
+        "d-none",
+        !(game && game.is_free_to_play === true && game.acquisition_type === "unknown")
+      );
+    }
     qs("field-records").checked = game ? game.purchase_records_complete : false;
     qs("field-hidden").checked = game ? game.is_hidden : false;
     qs("field-hidden").closest(".form-check").classList.toggle("d-none", !game);
@@ -542,6 +577,7 @@
         bootstrap.Modal.getOrCreateInstance(qs("editor-modal")).hide();
         toast(t(isEdit ? "msg.updated" : "msg.created"), false);
         load();
+        loadFreeCandidates();
       })
       .catch(function (err) {
         var box = qs("editor-error");
@@ -559,6 +595,7 @@
       .then(function () {
         toast(t(hidden ? "msg.hidden" : "msg.unhidden"), false);
         load();
+        loadFreeCandidates();
       })
       .catch(function (err) {
         toast(t("msg.error") + ": " + err.message, true);
@@ -605,6 +642,7 @@
       .then(function (body) {
         toast(t("msg.sync_ok") + " (" + body.fetched_count + ")", false);
         load();
+        loadFreeCandidates();
       })
       .catch(function (err) {
         var message = err.message;
@@ -749,6 +787,7 @@
       }
       if (reload) {
         loadGenres();
+        loadFreeCandidates();
         load();
       }
     }
@@ -933,6 +972,7 @@
       .then(function (body) {
         toast(t("library.bulk_done", { n: body.updated_count }), false);
         load();
+        loadFreeCandidates();
       })
       .catch(function (err) {
         toast(t("msg.error") + ": " + err.message, true);
@@ -940,6 +980,71 @@
       .finally(function () {
         btn.disabled = false;
       });
+  }
+
+  function renderStoreFreeBanner() {
+    var banner = qs("store-free-banner");
+    if (!banner) {
+      return;
+    }
+    var visible = state.freeCandidates > 0 && !state.freeBannerDismissed;
+    banner.classList.toggle("d-none", !visible);
+    if (!visible) {
+      return;
+    }
+    qs("store-free-text").textContent = t("library.store_free_banner", { n: state.freeCandidates });
+    var filterBtn = qs("store-free-filter");
+    if (filterBtn) {
+      filterBtn.textContent = t(
+        state.freeUnknownOnly ? "library.store_free_show_all" : "library.store_free_view"
+      );
+      filterBtn.classList.toggle("active", state.freeUnknownOnly);
+    }
+  }
+
+  function loadFreeCandidates() {
+    return request("/api/games/free-candidates")
+      .then(function (body) {
+        state.freeCandidates = Number(body.count || 0);
+        if (state.freeCandidates === 0 && state.freeUnknownOnly) {
+          state.freeUnknownOnly = false;
+        }
+        renderStoreFreeBanner();
+      })
+      .catch(function () { /* optional hint banner */ });
+  }
+
+  function applyStoreFreeCandidates() {
+    var count = state.freeCandidates;
+    if (count <= 0) {
+      return;
+    }
+    window.uiCommon.confirmDialog(t("library.store_free_confirm", { n: count })).then(function (ok) {
+      if (!ok) {
+        return;
+      }
+      var btn = qs("store-free-apply");
+      if (btn) btn.disabled = true;
+      request("/api/games/apply-store-free", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mark_records_complete: Boolean(qs("store-free-complete") && qs("store-free-complete").checked)
+        })
+      })
+        .then(function (body) {
+          state.freeUnknownOnly = false;
+          toast(t("library.store_free_done", { n: body.updated_count }), false);
+          load();
+          loadFreeCandidates();
+        })
+        .catch(function (err) {
+          toast(t("msg.error") + ": " + err.message, true);
+        })
+        .finally(function () {
+          if (btn) btn.disabled = false;
+        });
+    });
   }
 
   document.addEventListener("DOMContentLoaded", function () {
@@ -1002,16 +1107,44 @@
       qs("filter-genre").value = "";
       qs("filter-sort").value = "name_asc";
       qs("filter-hidden").checked = false;
+      state.freeUnknownOnly = false;
+      renderStoreFreeBanner();
       state.offset = 0;
       load();
     });
     ["filter-source", "filter-acquisition", "filter-genre", "filter-sort", "filter-hidden"]
       .forEach(function (id) {
         qs(id).addEventListener("change", function () {
+          if (id === "filter-acquisition") {
+            state.freeUnknownOnly = false;
+            renderStoreFreeBanner();
+          }
           state.offset = 0;
           load();
         });
       });
+    if (qs("store-free-filter")) {
+      qs("store-free-filter").addEventListener("click", function () {
+        state.freeUnknownOnly = !state.freeUnknownOnly;
+        state.offset = 0;
+        renderStoreFreeBanner();
+        load();
+      });
+    }
+    if (qs("store-free-apply")) {
+      qs("store-free-apply").addEventListener("click", applyStoreFreeCandidates);
+    }
+    if (qs("store-free-dismiss")) {
+      qs("store-free-dismiss").addEventListener("click", function () {
+        state.freeBannerDismissed = true;
+        renderStoreFreeBanner();
+        if (state.freeUnknownOnly) {
+          state.freeUnknownOnly = false;
+          state.offset = 0;
+          load();
+        }
+      });
+    }
     qs("add-button").addEventListener("click", function () { openEditor(null); });
     qs("sync-button").addEventListener("click", sync);
     qs("editor-save").addEventListener("click", submitEditor);
@@ -1077,10 +1210,12 @@
       renderGenreFilterOptions();
       renderSkippedGames();
       refreshBatchStatuses();
+      renderStoreFreeBanner();
       load();
     });
 
     loadGenres();
+    loadFreeCandidates();
     load();
   });
 })();

@@ -337,6 +337,29 @@ body {
     color: #fcd34d;
 }
 
+.acq-store-hint {
+    margin-top: 0.2rem;
+    font-size: 0.7rem;
+    color: #047857;
+    font-weight: 500;
+}
+
+[data-bs-theme="dark"] .acq-store-hint {
+    color: #6ee7b7;
+}
+
+.store-free-banner {
+    padding: 0.65rem 0.9rem;
+    border-radius: 0.65rem;
+    background-color: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
+[data-bs-theme="dark"] .store-free-banner {
+    background-color: rgba(16, 185, 129, 0.12);
+    border-color: rgba(52, 211, 153, 0.35);
+}
+
 /* Dark Theme Bootstrap Surface Refinements */
 [data-bs-theme="dark"] .table {
     --bs-table-bg: transparent;

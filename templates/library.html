@@ -166,6 +166,23 @@
     </div>
 </form>
 
+<div id="store-free-banner" class="store-free-banner d-none mb-3">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <span id="store-free-text" class="small fw-medium"></span>
+        <div class="form-check mb-0 ms-sm-2">
+            <input id="store-free-complete" class="form-check-input" type="checkbox" checked>
+            <label class="form-check-label small" for="store-free-complete"
+                   data-i18n="library.store_free_complete"></label>
+        </div>
+        <div class="ms-auto d-flex align-items-center gap-2">
+            <button id="store-free-filter" type="button" class="btn btn-outline-primary btn-sm"></button>
+            <button id="store-free-apply" type="button" class="btn btn-success btn-sm"
+                    data-i18n="library.store_free_apply"></button>
+            <button id="store-free-dismiss" type="button" class="btn-close" aria-label="close"></button>
+        </div>
+    </div>
+</div>
+
 <div id="loading" class="d-none align-items-center gap-2 text-muted small mb-2">
     <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
     <span data-i18n="msg.loading"></span>
@@ -278,6 +295,8 @@
                         <option value="free_claimed" data-i18n="status.free_claimed"></option>
                         <option value="gift" data-i18n="status.gift"></option>
                     </select>
+                    <div id="field-acquisition-hint" class="form-text d-none"
+                         data-i18n="library.store_free_editor_hint"></div>
                 </div>
                 <div class="form-check mb-2">
                     <input id="field-records" class="form-check-input" type="checkbox">
