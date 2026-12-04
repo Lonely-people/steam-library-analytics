@@ -266,8 +266,75 @@ body {
     --bs-table-bg-state: var(--app-row-hover);
 }
 
-#games-body td:first-child {
+#games-body td:nth-child(2) {
     min-width: 14rem;
+}
+
+.library-select-col {
+    width: 2.3rem;
+    text-align: center;
+}
+
+.bulk-action-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.55rem 0.85rem;
+    border-radius: 0.65rem;
+    background-color: var(--app-surface-subtle);
+    border: 1px solid var(--app-border-strong);
+}
+
+.acq-inline-select {
+    width: auto;
+    min-width: 6.8rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding-top: 0.2rem;
+    padding-bottom: 0.2rem;
+    border-radius: 999px;
+    cursor: pointer;
+}
+
+.acq-inline-select.acq-tone-paid {
+    border-color: rgba(37, 99, 235, 0.45);
+    color: #1d4ed8;
+}
+
+.acq-inline-select.acq-tone-free_to_play {
+    border-color: rgba(5, 150, 105, 0.45);
+    color: #047857;
+}
+
+.acq-inline-select.acq-tone-free_claimed {
+    border-color: rgba(2, 132, 199, 0.45);
+    color: #0369a1;
+}
+
+.acq-inline-select.acq-tone-gift {
+    border-color: rgba(217, 119, 6, 0.5);
+    color: #b45309;
+}
+
+[data-bs-theme="dark"] .acq-inline-select.acq-tone-paid {
+    border-color: rgba(96, 165, 250, 0.5);
+    color: #93c5fd;
+}
+
+[data-bs-theme="dark"] .acq-inline-select.acq-tone-free_to_play {
+    border-color: rgba(52, 211, 153, 0.5);
+    color: #6ee7b7;
+}
+
+[data-bs-theme="dark"] .acq-inline-select.acq-tone-free_claimed {
+    border-color: rgba(56, 189, 248, 0.5);
+    color: #7dd3fc;
+}
+
+[data-bs-theme="dark"] .acq-inline-select.acq-tone-gift {
+    border-color: rgba(251, 191, 36, 0.5);
+    color: #fcd34d;
 }
 
 /* Dark Theme Bootstrap Surface Refinements */

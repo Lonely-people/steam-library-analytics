@@ -357,6 +357,86 @@ def update_game(game_id: int, data: dict[str, Any]) -> GameRecord:
     return get_game(game_id)
 
 
+_MAX_BULK_GAMES = 200
+
+
+def _clean_game_ids(game_ids: Any) -> list[int]:
+    if not isinstance(game_ids, list) or not game_ids:
+        raise GameValidationError("game_ids must be a non-empty list")
+    cleaned: list[int] = []
+    seen: set[int] = set()
+    for value in game_ids:
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise GameValidationError("game_ids must contain positive integers")
+        if value not in seen:
+            seen.add(value)
+            cleaned.append(value)
+    if len(cleaned) > _MAX_BULK_GAMES:
+        raise GameValidationError(f"too many game_ids (max {_MAX_BULK_GAMES})")
+    return cleaned
+
+
+def bulk_update_games(
+    game_ids: Any,
+    *,
+    acquisition_type: Any = None,
+    purchase_records_complete: Any = None,
+) -> int:
+    """Update acquisition_type and/or purchase_records_complete for many games in one transaction."""
+    ids = _clean_game_ids(game_ids)
+    if acquisition_type is None and purchase_records_complete is None:
+        raise GameValidationError("at least one field to update is required")
+    if acquisition_type is not None and acquisition_type not in ACQUISITION_TYPES:
+        raise GameValidationError("invalid acquisition_type")
+    if purchase_records_complete is not None and not isinstance(
+        purchase_records_complete, bool
+    ):
+        raise GameValidationError("purchase_records_complete must be a boolean")
+
+    placeholders = ", ".join(["%s"] * len(ids))
+    set_clauses: list[str] = []
+    set_params: list[Any] = []
+    if acquisition_type is not None:
+        set_clauses.append("acquisition_type = %s")
+        set_params.append(acquisition_type)
+    if purchase_records_complete is not None:
+        set_clauses.append("purchase_records_complete = %s")
+        set_params.append(purchase_records_complete)
+    set_clauses.append("updated_at = now()")
+
+    conn = get_connection()
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute(
+                f"SELECT game_id FROM steam.games WHERE game_id IN ({placeholders})",
+                tuple(ids),
+            )
+            found = {row[0] for row in cur.fetchall()}
+            if len(found) != len(ids):
+                raise GameNotFoundError("game not found")
+
+            cur.execute(
+                f"SELECT game_id FROM steam.library_entries WHERE game_id IN ({placeholders})",
+                tuple(ids),
+            )
+            existing_entries = {row[0] for row in cur.fetchall()}
+            for game_id in ids:
+                if game_id not in existing_entries:
+                    cur.execute(
+                        "INSERT INTO steam.library_entries (game_id) VALUES (%s)",
+                        (game_id,),
+                    )
+
+            cur.execute(
+                f"UPDATE steam.library_entries SET {', '.join(set_clauses)} "
+                f"WHERE game_id IN ({placeholders})",
+                (*set_params, *ids),
+            )
+    finally:
+        conn.close()
+    return len(ids)
+
+
 def delete_game(game_id: int, *, force: bool = False) -> str:
     """Delete a manual game, or hide a Steam game.
 

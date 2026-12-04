@@ -150,6 +150,24 @@ def update_game(game_id: int):
     return jsonify(_game_to_dict(game))
 
 
+@bp.post("/games/bulk")
+def bulk_update_games():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return _error("request body must be a JSON object", 400)
+    try:
+        updated = game_service.bulk_update_games(
+            data.get("game_ids"),
+            acquisition_type=data.get("acquisition_type"),
+            purchase_records_complete=data.get("purchase_records_complete"),
+        )
+    except game_service.GameNotFoundError as exc:
+        return _error(exc.message, 404)
+    except game_service.GameValidationError as exc:
+        return _error(exc.message, 400)
+    return jsonify({"updated_count": updated})
+
+
 @bp.delete("/games/<int:game_id>")
 def delete_game(game_id: int):
     try:

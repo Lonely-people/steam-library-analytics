@@ -3,7 +3,9 @@
   "use strict";
 
   var GUEST_DISMISS_KEY = "steam_library_guest_dismissed";
-  var state = { limit: 20, offset: 0, total: 0, filters: {}, genres: [] };
+  var ACQUISITION_VALUES = ["unknown", "paid", "free_to_play", "free_claimed", "gift"];
+  var FREE_ACQUISITION_VALUES = { free_to_play: true, free_claimed: true, gift: true };
+  var state = { limit: 20, offset: 0, total: 0, filters: {}, genres: [], items: [], selected: {} };
   var editingId = null;
   var skippedGames = [];
 
@@ -55,20 +57,6 @@
       return minutes + " " + t("unit.minutes");
     }
     return (minutes / 60).toFixed(1) + " " + t("unit.hours");
-  }
-
-  function statusBadge(value, prefix) {
-    var span = document.createElement("span");
-    var tone = {
-      paid: "text-bg-primary",
-      free_to_play: "text-bg-success",
-      free_claimed: "text-bg-info",
-      gift: "text-bg-warning",
-      unknown: "text-bg-secondary"
-    }[value] || "text-bg-secondary";
-    span.className = "badge " + tone;
-    span.textContent = t(prefix + "." + value);
-    return span;
   }
 
   function makeFallbackThumb(game) {
@@ -215,8 +203,110 @@
     return genreCell;
   }
 
+  function acqToneClass(value) {
+    return "acq-tone-" + (ACQUISITION_VALUES.indexOf(value) >= 0 ? value : "unknown");
+  }
+
+  function renderAcquisitionCell(game) {
+    var acq = document.createElement("td");
+    var select = document.createElement("select");
+    select.className = "form-select form-select-sm acq-inline-select " + acqToneClass(game.acquisition_type);
+    select.setAttribute("aria-label", t("col.acquisition"));
+    ACQUISITION_VALUES.forEach(function (val) {
+      var option = document.createElement("option");
+      option.value = val;
+      option.textContent = t("status." + val);
+      select.appendChild(option);
+    });
+    select.value = game.acquisition_type;
+    select.addEventListener("change", function () {
+      var prev = game.acquisition_type;
+      var next = select.value;
+      if (next === prev) {
+        return;
+      }
+      select.disabled = true;
+      select.className = "form-select form-select-sm acq-inline-select " + acqToneClass(next);
+      request("/api/games/" + game.game_id, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ acquisition_type: next })
+      })
+        .then(function (updated) {
+          game.acquisition_type = updated.acquisition_type;
+          select.value = updated.acquisition_type;
+          select.className = "form-select form-select-sm acq-inline-select " + acqToneClass(updated.acquisition_type);
+          toast(t("msg.updated"), false);
+        })
+        .catch(function (err) {
+          select.value = prev;
+          select.className = "form-select form-select-sm acq-inline-select " + acqToneClass(prev);
+          toast(t("msg.error") + ": " + err.message, true);
+        })
+        .finally(function () {
+          select.disabled = false;
+        });
+    });
+    acq.appendChild(select);
+    return acq;
+  }
+
+  function syncBulkCompleteDefault() {
+    var acq = qs("bulk-acquisition");
+    var box = qs("bulk-complete");
+    if (!acq || !box) {
+      return;
+    }
+    box.checked = Boolean(FREE_ACQUISITION_VALUES[acq.value]);
+  }
+
+  function selectedGameIds() {
+    return Object.keys(state.selected)
+      .filter(function (key) { return Boolean(state.selected[key]); })
+      .map(function (key) { return Number(key); });
+  }
+
+  function syncBulkBar() {
+    var bar = qs("bulk-bar");
+    var master = qs("select-all-page");
+    var ids = selectedGameIds();
+    if (bar) {
+      bar.classList.toggle("d-none", ids.length === 0);
+      if (ids.length > 0) {
+        qs("bulk-selected-count").textContent = t("library.bulk_selected", { n: ids.length });
+      }
+    }
+    if (master) {
+      var totalOnPage = state.items.length;
+      var checkedOnPage = state.items.filter(function (g) {
+        return Boolean(state.selected[String(g.game_id)]);
+      }).length;
+      master.disabled = totalOnPage === 0;
+      master.checked = totalOnPage > 0 && checkedOnPage === totalOnPage;
+      master.indeterminate = checkedOnPage > 0 && checkedOnPage < totalOnPage;
+    }
+  }
+
   function renderRow(game) {
     var tr = document.createElement("tr");
+
+    var checkCell = document.createElement("td");
+    checkCell.className = "library-select-col";
+    var checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "form-check-input library-row-select";
+    checkbox.checked = Boolean(state.selected[String(game.game_id)]);
+    checkbox.setAttribute("aria-label", t("library.select_game"));
+    checkbox.addEventListener("change", function () {
+      if (checkbox.checked) {
+        state.selected[String(game.game_id)] = true;
+      } else {
+        delete state.selected[String(game.game_id)];
+      }
+      syncBulkBar();
+    });
+    checkCell.appendChild(checkbox);
+    tr.appendChild(checkCell);
 
     var nameCell = document.createElement("td");
     var nameWrap = document.createElement("div");
@@ -273,9 +363,7 @@
     }
     tr.appendChild(minutesCell);
 
-    var acq = document.createElement("td");
-    acq.appendChild(statusBadge(game.acquisition_type, "status"));
-    tr.appendChild(acq);
+    tr.appendChild(renderAcquisitionCell(game));
 
     tr.appendChild(renderAchievementCell(game));
 
@@ -319,12 +407,14 @@
   }
 
   function renderList(body) {
+    state.items = body.items || [];
+    state.selected = {};
     var tbody = qs("games-body");
     tbody.innerHTML = "";
     if (!body.items.length) {
       var row = document.createElement("tr");
       var td = document.createElement("td");
-      td.colSpan = 7;
+      td.colSpan = 8;
       td.className = "text-center text-muted py-4";
       td.textContent = t("msg.empty");
       row.appendChild(td);
@@ -336,6 +426,7 @@
     }
     state.total = body.total;
     qs("total-count").textContent = t("total", { n: body.total });
+    syncBulkBar();
     renderPager();
   }
 
@@ -819,6 +910,38 @@
     });
   }
 
+  function applyBulkUpdate() {
+    var ids = selectedGameIds();
+    if (!ids.length) {
+      return;
+    }
+    var acq = qs("bulk-acquisition").value;
+    var payload = {
+      game_ids: ids,
+      acquisition_type: acq
+    };
+    if (qs("bulk-complete").checked) {
+      payload.purchase_records_complete = true;
+    }
+    var btn = qs("bulk-apply");
+    btn.disabled = true;
+    request("/api/games/bulk", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    })
+      .then(function (body) {
+        toast(t("library.bulk_done", { n: body.updated_count }), false);
+        load();
+      })
+      .catch(function (err) {
+        toast(t("msg.error") + ": " + err.message, true);
+      })
+      .finally(function () {
+        btn.disabled = false;
+      });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     var banner = qs("guest-banner");
     var dismiss = qs("guest-dismiss");
@@ -892,6 +1015,40 @@
     qs("add-button").addEventListener("click", function () { openEditor(null); });
     qs("sync-button").addEventListener("click", sync);
     qs("editor-save").addEventListener("click", submitEditor);
+    if (qs("select-all-page")) {
+      qs("select-all-page").addEventListener("change", function () {
+        var checked = qs("select-all-page").checked;
+        state.items.forEach(function (game) {
+          if (checked) {
+            state.selected[String(game.game_id)] = true;
+          } else {
+            delete state.selected[String(game.game_id)];
+          }
+        });
+        var boxes = qs("games-body").querySelectorAll(".library-row-select");
+        for (var i = 0; i < boxes.length; i += 1) {
+          boxes[i].checked = checked;
+        }
+        syncBulkBar();
+      });
+    }
+    if (qs("bulk-acquisition")) {
+      qs("bulk-acquisition").addEventListener("change", syncBulkCompleteDefault);
+      syncBulkCompleteDefault();
+    }
+    if (qs("bulk-apply")) {
+      qs("bulk-apply").addEventListener("click", applyBulkUpdate);
+    }
+    if (qs("bulk-clear")) {
+      qs("bulk-clear").addEventListener("click", function () {
+        state.selected = {};
+        var boxes = qs("games-body").querySelectorAll(".library-row-select");
+        for (var i = 0; i < boxes.length; i += 1) {
+          boxes[i].checked = false;
+        }
+        syncBulkBar();
+      });
+    }
 
     qs("page-size").addEventListener("change", function () {
       state.limit = parseInt(qs("page-size").value, 10) || 20;

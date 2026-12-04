@@ -103,3 +103,97 @@ def test_list_games_route_rejects_non_int_genre():
     resp = client.get("/api/games?genre_id=abc")
     assert resp.status_code == 400
     assert "genre_id" in resp.get_json()["error"]
+
+
+def test_clean_game_ids_validation_and_dedup():
+    assert game_service._clean_game_ids([3, 1, 3, 2]) == [3, 1, 2]
+    for bad in ([], "123", None, [0], [-1], [True], ["1"], list(range(1, 202))):
+        with pytest.raises(game_service.GameValidationError):
+            game_service._clean_game_ids(bad)
+
+
+def test_bulk_update_games_validation_and_sql(monkeypatch):
+    with pytest.raises(game_service.GameValidationError):
+        game_service.bulk_update_games([1])
+    with pytest.raises(game_service.GameValidationError):
+        game_service.bulk_update_games([1], acquisition_type="bogus")
+    with pytest.raises(game_service.GameValidationError):
+        game_service.bulk_update_games([1], purchase_records_complete="yes")
+
+    executed = []
+
+    class FakeCursor:
+        def execute(self, sql, params=None):
+            executed.append((sql, params))
+            if "FROM steam.games" in sql:
+                self._rows = [(1,), (2,)]
+            elif "FROM steam.library_entries" in sql:
+                self._rows = [(1,)]
+            else:
+                self._rows = []
+
+        def fetchall(self):
+            return self._rows
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    monkeypatch.setattr(game_service, "get_connection", lambda: FakeConn())
+    updated = game_service.bulk_update_games(
+        [1, 2, 1],
+        acquisition_type="free_claimed",
+        purchase_records_complete=True,
+    )
+    assert updated == 2
+    assert any("INSERT INTO steam.library_entries" in sql and params == (2,) for sql, params in executed)
+    assert any(
+        "UPDATE steam.library_entries SET acquisition_type = %s, purchase_records_complete = %s" in sql
+        and params == ("free_claimed", True, 1, 2)
+        for sql, params in executed
+    )
+
+
+def test_bulk_update_route_handles_success_and_errors(monkeypatch):
+    from app import create_app
+
+    app = create_app()
+    app.config["TESTING"] = True
+    client = app.test_client()
+
+    resp = client.post("/api/games/bulk", json=["bad"])
+    assert resp.status_code == 400
+
+    def fake_bulk(ids, *, acquisition_type=None, purchase_records_complete=None):
+        if ids == [999]:
+            raise game_service.GameNotFoundError("game not found")
+        return len(ids)
+
+    monkeypatch.setattr(game_service, "bulk_update_games", fake_bulk)
+    ok = client.post(
+        "/api/games/bulk",
+        json={"game_ids": [1, 2], "acquisition_type": "gift", "purchase_records_complete": True},
+    )
+    assert ok.status_code == 200
+    assert ok.get_json() == {"updated_count": 2}
+
+    missing = client.post(
+        "/api/games/bulk",
+        json={"game_ids": [999], "acquisition_type": "gift"},
+    )
+    assert missing.status_code == 404

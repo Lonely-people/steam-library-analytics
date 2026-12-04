@@ -171,10 +171,37 @@
     <span data-i18n="msg.loading"></span>
 </div>
 
+<div id="bulk-bar" class="bulk-action-bar d-none mb-2">
+    <span id="bulk-selected-count" class="badge text-bg-primary tabular-nums"></span>
+    <label class="small text-muted mb-0" for="bulk-acquisition" data-i18n="library.bulk_set_to"></label>
+    <select id="bulk-acquisition" class="form-select form-select-sm w-auto">
+        <option value="free_to_play" data-i18n="status.free_to_play"></option>
+        <option value="free_claimed" data-i18n="status.free_claimed"></option>
+        <option value="gift" data-i18n="status.gift"></option>
+        <option value="paid" data-i18n="status.paid"></option>
+        <option value="unknown" data-i18n="status.unknown"></option>
+    </select>
+    <div class="form-check mb-0">
+        <input id="bulk-complete" class="form-check-input" type="checkbox" checked>
+        <label class="form-check-label small" for="bulk-complete"
+               data-i18n="library.bulk_complete"></label>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+        <button id="bulk-apply" type="button" class="btn btn-primary btn-sm"
+                data-i18n="library.bulk_apply"></button>
+        <button id="bulk-clear" type="button" class="btn btn-outline-secondary btn-sm"
+                data-i18n="library.bulk_clear"></button>
+    </div>
+</div>
+
 <div class="table-responsive">
     <table class="table table-hover align-middle">
         <thead class="table-light">
         <tr>
+            <th class="library-select-col">
+                <input id="select-all-page" type="checkbox" class="form-check-input"
+                       data-i18n-title="library.select_page" aria-label="select all">
+            </th>
             <th data-i18n="col.name"></th>
             <th data-i18n="col.genres"></th>
             <th class="text-end" data-i18n="col.minutes"></th>

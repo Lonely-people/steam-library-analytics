@@ -113,6 +113,19 @@ def main() -> int:
     body = show("PUT attempt to set steam_appid (ignored)", r)
     assert r.status_code == 200 and body["steam_appid"] is None
 
+    print("\n=== bulk update ===")
+    r = client.post("/api/games/bulk", json={
+        "game_ids": [game_id, game_id2],
+        "acquisition_type": "free_claimed",
+        "purchase_records_complete": True,
+    })
+    body = show("POST /api/games/bulk", r)
+    assert r.status_code == 200 and body["updated_count"] == 2
+    assert client.get(f"/api/games/{game_id2}").get_json()["acquisition_type"] == "free_claimed"
+    assert client.get(f"/api/games/{game_id2}").get_json()["purchase_records_complete"] is True
+    # Restore game_id to paid for subsequent checks
+    client.put(f"/api/games/{game_id}", json={"acquisition_type": "paid"})
+
     print("\n=== hide / delete ===")
     r = client.put(f"/api/games/{game_id2}", json={"is_hidden": True})
     show("PUT is_hidden=true", r)
