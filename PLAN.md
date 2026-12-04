@@ -1,6 +1,6 @@
 # Steam 个人游戏库与游玩成本分析系统 — 开发计划（PLAN.md）
 
-> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入 + v1.2 Steam OpenID 登录与商店元数据补全 + v1.3 Steam 成就进度替代 + **v1.4 获取方式便捷填充与自动推导**；S0–S11 均已通过用户验收，S12 详见 §9.4。
+> 项目版本：v1.0（课程实验三基础版）+ v1.1 购买记录批量导入 + v1.2 Steam OpenID 登录与商店元数据补全 + v1.3 Steam 成就进度替代 + **v1.4 获取方式便捷填充与自动推导**；S0–S12 均已通过用户验收，详见 §9。
 >
 > 开发方式：单人完成；本地 Ubuntu 22.04 LTS 运行 Flask，远程连接华为云 openGauss。技术栈：Python 3.11 + uv + Flask + psycopg2 + HTML + Bootstrap + JavaScript + ECharts。
 >
@@ -595,7 +595,7 @@ steam-library/                     # 当前 lab3/ 目录
 - [x] S9（v1.1 扩展）已由用户审查通过，fast-forward 合并入 `main`（`4ca61ed`、`80ecc7c`、`19c1ae9`）
 - [x] S10（v1.2 扩展）已通过用户整体验收，用户同意合并至本地 `main`。
 - [x] S11（v1.3 扩展）已通过用户整体验收，用户同意合并至本地 `main`。
-- [ ] S12（v1.4 扩展）待完成（当前在 `feature/acquisition-autofill` 分支按原子任务推进）。
+- [x] S12（v1.4 扩展）已通过用户整体验收，用户同意合并至本地 `main`。
 
 > S9 属于 v1.0 课程交付之后的增量功能，在独立 `feature/purchase-import` 分支上完成三个原子任务后合并；不影响 S0–S8 的 v1.0 交付状态。实现与验收记录见下方 §9.1。
 >
@@ -660,7 +660,7 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 
 ### 9.4 S12 获取方式便捷填充与自动推导（v1.4）任务拆分
 
-> 状态：已由用户确认方案与边界，当前在 `feature/acquisition-autofill` 分支（基于 `feature/frontend-ui-polish`）按原子任务分步推进。不修改 6 张表结构、不新增 Python 依赖。
+> 状态：**已通过用户整体验收**。S12-1 至 S12-4 在 `feature/acquisition-autofill`（基于 `feature/frontend-ui-polish`）上分别提交，用户已同意合并到本地 `main`。不修改 6 张表结构、不新增 Python 依赖。
 
 **范围目标**：消除游戏库「获取方式（`acquisition_type`）」只能逐条弹框手填的痛点，结合消费流水推导、游戏库高效批量交互与商店免费标记建议，实现低摩擦、可追溯的数据补全。
 
@@ -715,7 +715,7 @@ S9 在独立的 `feature/purchase-import` 分支上实现，并拆为三个分�
 | 安全 | 代码与日志无密钥；数据库无公网不受控暴露 |
 | Git 纪律 | 审查前无暂存/提交；批准后只暂存具体路径，检查 staged stat，commit 原子、可用；无自动 push |
 
-当前自动化测试基线：`uv run pytest` 全部通过（S11 合并基线共 285 项；其中页面/接口一致性用例需 SSH 隧道连通真实 openGauss 后运行），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
+当前自动化测试基线：`uv run pytest` 全部通过（S12 合并基线共 313 项；其中页面/接口一致性用例需 SSH 隧道连通真实 openGauss 后运行），`uv run ruff check .` 通过；真实库校验脚本见 `tests/*_check.py`（含 v1.1 的 `purchase_import_check.py`、`purchases_import_check.py`）。
 
 测试数据至少覆盖：付费游戏、永久免费、免费领取、礼物、消费未知、已退款、未启动（跳过成就）、有成就、无成就、多题材等。真实 Steam 连通前先用模拟 JSON 测试，模拟测试和真实同步分别说明。
 
@@ -772,4 +772,4 @@ S0–S8（v1.0）与 S9（v1.1 购买记录批量导入）均已完成、经用�
 
 **S11（v1.3 Steam 成就进度替代）已通过用户整体验收（`[x]`）**：三个原子任务已在 `feature/achievement-progress` 上提交，用户同意按 §0.2 合并到本地 `main`。
 
-**S12（v1.4 获取方式便捷填充与自动推导）进行中**：基于 `feature/frontend-ui-polish`（`9816b64`）创建 `feature/acquisition-autofill` 分支，按 S12-1 至 S12-4 原子任务分步推进；推送仍需单独授权。
+**S12（v1.4 获取方式便捷填充与自动推导）已通过用户整体验收（`[x]`）**：四个原子任务已在 `feature/acquisition-autofill` 上提交，用户同意与 `feature/frontend-ui-polish` 一并按 §0.2 合并到本地 `main`。后续开发需先确认任务范围；推送仍需单独授权。
