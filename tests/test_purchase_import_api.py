@@ -166,3 +166,23 @@ def test_commit_rejects_invalid_item_before_database(client):
     )
     assert response.status_code == 400
     assert "item 1" in response.get_json()["error"]
+
+
+def test_commit_returns_acquisition_counts(client, monkeypatch):
+    monkeypatch.setattr(
+        svc,
+        "commit_import",
+        lambda items: {
+            "imported_count": len(items),
+            "updated_complete_games": 1,
+            "updated_acquisition_count": 1,
+            "updated_paid_count": 1,
+            "updated_gift_count": 0,
+        },
+    )
+    response = client.post(
+        "/api/purchases/import/commit",
+        json={"items": [{"game_id": 1, "paid_amount": "46.00"}]},
+    )
+    assert response.status_code == 201
+    assert response.get_json()["updated_acquisition_count"] == 1

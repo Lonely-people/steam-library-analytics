@@ -1528,6 +1528,8 @@ def commit_import(items: Any) -> dict[str, int]:
                 )
 
             complete_games: set[int] = set()
+            paid_library_ids: set[int] = set()
+            gift_library_ids: set[int] = set()
             for row in rows:
                 library_id = purchase_service._ensure_library_entry(cur, row.game_id)
                 cur.execute(
@@ -1550,10 +1552,34 @@ def commit_import(items: Any) -> dict[str, int]:
                         (library_id,),
                     )
                     complete_games.add(row.game_id)
+                inferred = purchase_service.infer_acquisition_from_purchase(
+                    status=row.status,
+                    paid_amount=row.paid_amount,
+                    purchase_type=row.purchase_type,
+                    notes=row.notes,
+                    allow_gift_note=True,
+                )
+                if inferred == "paid":
+                    paid_library_ids.add(library_id)
+                elif inferred == "gift":
+                    gift_library_ids.add(library_id)
+
+            # A paid base/bundle row in the same batch takes precedence over a
+            # zero-amount gift row for the same library entry.
+            gift_library_ids -= paid_library_ids
+            updated_paid = purchase_service.promote_unknown_acquisition(
+                cur, sorted(paid_library_ids), "paid"
+            )
+            updated_gift = purchase_service.promote_unknown_acquisition(
+                cur, sorted(gift_library_ids), "gift"
+            )
     finally:
         conn.close()
 
     return {
         "imported_count": len(rows),
         "updated_complete_games": len(complete_games),
+        "updated_acquisition_count": updated_paid + updated_gift,
+        "updated_paid_count": updated_paid,
+        "updated_gift_count": updated_gift,
     }

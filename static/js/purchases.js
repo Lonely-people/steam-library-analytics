@@ -1116,7 +1116,13 @@
       .then(function (body) {
         importModal().hide();
         resetImport();
-        toast(t("import.done", { n: body.imported_count }), false);
+        var acqCount = Number(body.updated_acquisition_count || 0);
+        toast(
+          acqCount > 0
+            ? t("import.done_with_acquisition", { n: body.imported_count, m: acqCount })
+            : t("import.done", { n: body.imported_count }),
+          false
+        );
         refresh();
       })
       .catch(function (err) {

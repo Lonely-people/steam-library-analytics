@@ -154,16 +154,24 @@ def main() -> int:
     )
     print("commit ->", commit.status_code, commit.get_json())
     assert commit.status_code == 201
-    assert commit.get_json() == {"imported_count": 2, "updated_complete_games": 1}
+    assert commit.get_json() == {
+        "imported_count": 2,
+        "updated_complete_games": 1,
+        "updated_acquisition_count": 1,
+        "updated_paid_count": 1,
+        "updated_gift_count": 0,
+    }
     assert count_purchases(hades_id) == 2
 
     with transaction() as cur:
         cur.execute(
-            "SELECT purchase_records_complete FROM steam.library_entries "
+            "SELECT purchase_records_complete, acquisition_type FROM steam.library_entries "
             "WHERE game_id = %s",
             (hades_id,),
         )
-        assert cur.fetchone()[0] is True
+        complete_flag, acq_type = cur.fetchone()
+        assert complete_flag is True
+        assert acq_type == "paid"
 
     print("\n=== second preview flags the committed rows as database duplicates ===")
     response = client.post(

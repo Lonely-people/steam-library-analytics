@@ -14,6 +14,8 @@ Cost rules from PLAN.md §4.3 / §7:
 from __future__ import annotations
 
 import datetime as dt
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -22,6 +24,7 @@ from database.db import get_connection
 
 PURCHASE_TYPES = ("base", "dlc", "bundle")
 PURCHASE_STATUSES = ("paid", "refunded")
+_GIFT_NOTE_RE = re.compile(r"gift|礼物|赠礼", re.IGNORECASE)
 
 
 class PurchaseError(Exception):
@@ -217,6 +220,42 @@ def _clean_status(value: Any) -> str:
     return value
 
 
+def infer_acquisition_from_purchase(
+    *,
+    status: str,
+    paid_amount: Decimal,
+    purchase_type: str,
+    notes: str | None = None,
+    allow_gift_note: bool = False,
+) -> str | None:
+    """Infer target acquisition_type ('paid' or 'gift') from a purchase row.
+
+    Only base/bundle purchases with 'paid' status participate so DLC spend or
+    refunded entries never misclassify the base game.
+    """
+    if status != "paid" or purchase_type not in ("base", "bundle"):
+        return None
+    if paid_amount > 0:
+        return "paid"
+    if allow_gift_note and paid_amount == 0 and notes and _GIFT_NOTE_RE.search(notes):
+        return "gift"
+    return None
+
+
+def promote_unknown_acquisition(cur, library_ids: Sequence[int], target: str) -> int:
+    """Promote library entries from 'unknown' to ``target`` without overwriting user edits."""
+    if not library_ids or target not in ("paid", "gift"):
+        return 0
+    unique_ids = sorted(set(library_ids))
+    placeholders = ", ".join(["%s"] * len(unique_ids))
+    cur.execute(
+        f"UPDATE steam.library_entries SET acquisition_type = %s, updated_at = now() "
+        f"WHERE library_id IN ({placeholders}) AND acquisition_type = 'unknown'",
+        (target, *unique_ids),
+    )
+    return int(getattr(cur, "rowcount", 0) or 0)
+
+
 def create_purchase(data: dict[str, Any]) -> Purchase:
     game_id = data.get("game_id")
     if not isinstance(game_id, int) or isinstance(game_id, bool):
@@ -253,6 +292,13 @@ def create_purchase(data: dict[str, Any]) -> Purchase:
                     "updated_at = now() WHERE library_id = %s",
                     (library_id,),
                 )
+            promoted = infer_acquisition_from_purchase(
+                status=status,
+                paid_amount=amount,
+                purchase_type=purchase_type,
+            )
+            if promoted is not None:
+                promote_unknown_acquisition(cur, [library_id], promoted)
     finally:
         conn.close()
     return get_purchase(purchase_id)

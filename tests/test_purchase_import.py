@@ -899,12 +899,47 @@ def test_commit_import_inserts_and_marks_complete(monkeypatch):
         ]
     )
 
-    assert result == {"imported_count": 2, "updated_complete_games": 1}
+    assert result == {
+        "imported_count": 2,
+        "updated_complete_games": 1,
+        "updated_acquisition_count": 1,
+        "updated_paid_count": 1,
+        "updated_gift_count": 0,
+    }
     assert connection.committed is True and connection.closed is True
     inserts = [sql for sql, _ in cursor.executed if "INSERT INTO steam.purchases" in sql]
     assert len(inserts) == 2
     updates = [params for sql, params in cursor.executed if "purchase_records_complete = TRUE" in sql]
     assert updates == [(10,)]
+    acq_updates = [
+        params for sql, params in cursor.executed if "SET acquisition_type = %s" in sql
+    ]
+    assert acq_updates == [("paid", 10)]
+
+
+def test_commit_import_promotes_paid_and_zero_gift_with_paid_precedence(monkeypatch):
+    cursor, _connection = _patch_connection(monkeypatch, existing_ids=[1, 2, 3])
+    result = svc.commit_import(
+        [
+            {"game_id": 1, "paid_amount": "0.00", "notes": "Gift · gift"},
+            {"game_id": 2, "paid_amount": "0.00", "notes": "gift"},
+            {"game_id": 2, "paid_amount": "36.00", "purchase_type": "bundle"},
+            {"game_id": 3, "paid_amount": "12.00", "purchase_type": "dlc"},
+        ]
+    )
+    assert result == {
+        "imported_count": 4,
+        "updated_complete_games": 0,
+        "updated_acquisition_count": 2,
+        "updated_paid_count": 1,
+        "updated_gift_count": 1,
+    }
+    acq_updates = [
+        params for sql, params in cursor.executed if "SET acquisition_type = %s" in sql
+    ]
+    # game 2 (library 20) had both paid bundle and 0-gift, so only paid runs for 20;
+    # game 1 (library 10) becomes gift; game 3 (dlc) is skipped.
+    assert acq_updates == [("paid", 20), ("gift", 10)]
 
 
 def test_commit_import_rejects_missing_game(monkeypatch):

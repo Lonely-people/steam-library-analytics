@@ -138,11 +138,18 @@ def main() -> int:
     ]
     result = svc.commit_import(items)
     print("commit ->", result)
-    assert result == {"imported_count": 2, "updated_complete_games": 1}
+    assert result == {
+        "imported_count": 2,
+        "updated_complete_games": 1,
+        "updated_acquisition_count": 2,
+        "updated_paid_count": 2,
+        "updated_gift_count": 0,
+    }
 
     with transaction() as cur:
         cur.execute(
-            "SELECT e.game_id, p.paid_amount, p.status, e.purchase_records_complete "
+            "SELECT e.game_id, p.paid_amount, p.status, e.purchase_records_complete, "
+            "e.acquisition_type "
             "FROM steam.purchases p "
             "JOIN steam.library_entries e ON e.library_id = p.library_id "
             "WHERE e.game_id IN (%s, %s) ORDER BY p.purchase_id",
@@ -152,6 +159,7 @@ def main() -> int:
     print("purchases in DB:", rows)
     assert len(rows) == 2
     assert rows[0][3] is True and rows[1][3] is False
+    assert rows[0][4] == "paid" and rows[1][4] == "paid"
 
     print("\n=== refund rows keep the absolute amount and 'refunded' status ===")
     svc.commit_import([{

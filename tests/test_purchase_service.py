@@ -176,3 +176,73 @@ def test_create_purchase_rejects_non_boolean_complete_flag(monkeypatch):
         purchase_service.create_purchase({
             "game_id": 1, "paid_amount": "46.00", "mark_records_complete": "yes",
         })
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "expected"),
+    [
+        ({"status": "paid", "paid_amount": Decimal("46.00"), "purchase_type": "base"}, "paid"),
+        ({"status": "paid", "paid_amount": Decimal("98.00"), "purchase_type": "bundle"}, "paid"),
+        ({"status": "paid", "paid_amount": Decimal("18.00"), "purchase_type": "dlc"}, None),
+        ({"status": "refunded", "paid_amount": Decimal("46.00"), "purchase_type": "base"}, None),
+        ({"status": "paid", "paid_amount": Decimal("0.00"), "purchase_type": "base"}, None),
+        (
+            {
+                "status": "paid",
+                "paid_amount": Decimal("0.00"),
+                "purchase_type": "base",
+                "notes": "Purchase · gift",
+                "allow_gift_note": True,
+            },
+            "gift",
+        ),
+        (
+            {
+                "status": "paid",
+                "paid_amount": Decimal("0.00"),
+                "purchase_type": "base",
+                "notes": "好友赠礼",
+                "allow_gift_note": False,
+            },
+            None,
+        ),
+        (
+            {
+                "status": "paid",
+                "paid_amount": Decimal("0.00"),
+                "purchase_type": "dlc",
+                "notes": "gift",
+                "allow_gift_note": True,
+            },
+            None,
+        ),
+    ],
+)
+def test_infer_acquisition_from_purchase(kwargs, expected):
+    assert purchase_service.infer_acquisition_from_purchase(**kwargs) == expected
+
+
+def test_create_purchase_promotes_unknown_only_for_paid_base_or_bundle(monkeypatch):
+    cursor = _patch_create(monkeypatch, library_id=10)
+    purchase_service.create_purchase({
+        "game_id": 1, "paid_amount": "46.00", "purchase_type": "base", "status": "paid",
+    })
+    promotions = [
+        (sql, params) for sql, params in cursor.executed
+        if "SET acquisition_type = %s" in sql
+    ]
+    assert len(promotions) == 1
+    assert "acquisition_type = 'unknown'" in promotions[0][0]
+    assert promotions[0][1] == ("paid", 10)
+
+    cursor.executed.clear()
+    purchase_service.create_purchase({
+        "game_id": 1, "paid_amount": "18.00", "purchase_type": "dlc", "status": "paid",
+    })
+    assert not [sql for sql, _ in cursor.executed if "SET acquisition_type" in sql]
+
+    cursor.executed.clear()
+    purchase_service.create_purchase({
+        "game_id": 1, "paid_amount": "46.00", "purchase_type": "base", "status": "refunded",
+    })
+    assert not [sql for sql, _ in cursor.executed if "SET acquisition_type" in sql]
