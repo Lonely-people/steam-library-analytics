@@ -220,6 +220,8 @@ def sync_steam_library(steam_id64: str | None = None) -> SyncResult:
     try:
         conn = get_connection()
         with conn, conn.cursor() as cur:
+            # An empty Steam response writes nothing; it is not evidence that
+            # locally stored games should be removed.
             created, updated = upsert_games(cur, fetched.games)
     except psycopg2.Error as exc:
         message = f"database write failed ({type(exc).__name__})"
@@ -316,6 +318,8 @@ WHERE g.source = 'steam'
 def _skip_clause(skip_appids: set[int]) -> tuple[str, list[int]]:
     if not skip_appids:
         return "", []
+    # Only the number of placeholders is interpolated; app IDs remain bound
+    # parameters, including when the caller supplies a large skip set.
     placeholders = ", ".join(["%s"] * len(skip_appids))
     return f"  AND g.steam_appid NOT IN ({placeholders})\n", list(skip_appids)
 
@@ -557,6 +561,8 @@ WHERE game_id = %s
 
 
 def _achievement_candidate_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
+    # Prefer never-synced games, then the oldest results, so repeated batches
+    # eventually refresh existing counts instead of always starting at game 1.
     return _build_candidate_sql(
         _ACHIEVEMENT_CANDIDATE_WHERE,
         "ORDER BY e.achievements_synced_at ASC NULLS FIRST, g.game_id",
@@ -641,6 +647,8 @@ def sync_steam_achievements(
             logger.warning("achievements failed for %s: %s", appid, type(exc).__name__)
             result.processed += 1
             result.failed += 1
+            # Treat a per-game failure as done for this run to prevent the
+            # client from immediately selecting it again in the next batch.
             result.done_appids.append(appid)
             result.failed_appids.append(appid)
             _pause(pause_seconds)
