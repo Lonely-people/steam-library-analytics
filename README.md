@@ -26,20 +26,26 @@ uv sync
 
 # 配置（不要把真实密码提交进 Git）
 cp .env.example .env
-# 编辑 .env：DB_PASSWORD，以及 Steam 同步需要的 STEAM_API_KEY / STEAM_ID64
+# 编辑 .env：替换 DB_NAME、DB_USER、DB_PASSWORD 三个数据库占位值
+# Steam 同步需要 STEAM_API_KEY；STEAM_ID64 可选（未登录手动同步时使用）
 # 另需 FLASK_SECRET_KEY（可用：uv run python -c "import secrets; print(secrets.token_hex(32))"）
 ```
+
+`.env.example` 中 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 的值是占位符，程序会拒绝用它们连接。首次配置时，请联系 openGauss 实例管理员或课程环境提供者，为你**单独创建数据库和非管理员业务账号**，并授予该账号连接数据库及在其中创建 schema、表和索引的权限。将分配给你的数据库名、账号名和密码分别填入这三个变量；不要复用他人的数据库或账号，也不要用超级用户运行应用。建表脚本由该业务账号执行，并由它拥有 `steam` schema。
 
 ### 2.1 建立数据库连接
 
 数据库在 ECS 上通过 SSH 隧道访问：
 
 ```bash
-# 在本地 Ubuntu 终端执行，保持窗口打开
-ssh -N -L 15432:127.0.0.1:15432 my-ecs
+# 在本地 Ubuntu 终端执行；替换为管理员提供的 ECS SSH 用户和公网地址，保持窗口打开
+ssh -N -L 15432:127.0.0.1:15432 <ssh_user>@<ecs_public_ip>
 ```
 
-隧道建立后，`.env` 使用 `DB_HOST=127.0.0.1`、`DB_PORT=15432`。
+也可以使用自己配置在 `~/.ssh/config` 中的主机别名；`my-ecs` 只是别名示例，未配置时不能直接使用。SSH 用户、公网地址和认证方式应向 ECS 管理员取得。若连接的是托管数据库而非 ECS，向管理员确认实际连接地址、端口和 TLS 要求，不使用上面的 ECS 隧道命令。隧道建立后，`.env` 使用 `DB_HOST=127.0.0.1`、`DB_PORT=15432`。
+
+准备连接信息时，需从管理员/课程环境提供者取得：独享数据库名、独享业务账号及密码、数据库连接权限，以及 ECS SSH 登录信息（若使用 ECS）。不要把密码放入聊天、截图或 Git。
+
 验证连接与版本：
 
 ```bash
@@ -52,7 +58,7 @@ uv run python tests/db_check.py     # 期望输出 SELECT 1 -> 1 与 openGauss �
 uv run python tests/schema_check.py  # 应用 schema.sql 并验证约束（幂等，不删数据）
 ```
 
-6 张表建在专用 schema `steam` 内（`steam_app` 对共享 `public` 无建表权限）。
+6 张表建在专用 schema `steam` 内。首次运行建表脚本时，执行脚本的 `.env` 数据库角色会成为该 schema 的所有者；每位使用者应配置自己的数据库和角色。
 设计说明与 E-R 图见 [`database/SCHEMA.md`](database/SCHEMA.md)。
 
 ### 2.3 启动
@@ -159,13 +165,13 @@ uv run ruff check .        # 静态检查
 |---|---|
 | `DATE` 在 A 兼容模式下实为 `timestamp(0)`，不截断时分秒 | 列仍用 `DATE`，另加 `CHECK (purchase_date = date_trunc('day', purchase_date))` 强制日粒度 |
 | 不支持 PostgreSQL 的 `ON CONFLICT` | 改用 `ON DUPLICATE KEY UPDATE`（见 `services/sync_service.py`） |
-| `steam_app` 对 `public` schema 无 CREATE 权限 | 全部对象放入专用 schema `steam` |
+| 应用业务角色对共享 `public` schema 无 CREATE 权限 | 首次初始化时由该角色创建专用 schema `steam`，对象放在其中 |
 
 ## 9. 安全注意
 
 - `.env` 已在 `.gitignore` 中；版本控制里只有 `.env.example` 占位符。
 - Flask 只绑定 `127.0.0.1`；数据库端口不向公网开放，仅经 SSH 隧道访问。
-- 数据库使用专用非超管账户 `steam_app`，不使用 `omm` 超级用户。
+- 数据库使用为当前部署单独配置的非超管业务账户，不使用 `omm` 超级用户。
 - API 错误信息不包含密码或 API Key；已由测试 `test_pages_do_not_leak_credentials` 守护。
 - 导入不接触 Steam 登录凭据；上传内容在内存中解析，不落盘保存。
 

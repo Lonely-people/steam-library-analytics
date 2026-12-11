@@ -2,8 +2,8 @@
 
 - 目标实例：华为云 ECS 上的 openGauss 7.0.0-RC3（Docker 容器）
 - 数据库：`steam_library`（专用库，未触碰同实例的 `oj_platform`）
-- Schema：`steam`（专用 schema；`steam_app` 对共享 `public` schema 只有 USAGE，
-  建表权限统一收敛在 `steam` 内）
+- Schema：`steam`（专用 schema；首次创建时由执行建表脚本的数据库角色拥有，
+  不依赖固定角色名）
 - 建表脚本：`database/schema.sql`（幂等，可重复执行，不 DROP/TRUNCATE 数据）
 - 真实性验证：`uv run python tests/schema_check.py`
 

@@ -4,14 +4,14 @@
 -- All objects live in the dedicated schema "steam" so the application
 -- account never needs privileges on the shared public schema.
 --
--- Run as the business account (steam_app) after selecting the steam_library
--- database. The script is idempotent for a clean database: it creates the
--- schema if absent and uses IF NOT EXISTS / DO blocks for the objects.
+-- Run as the dedicated business account after connecting to its own database.
+-- The executing account owns the schema and its objects; the script is
+-- idempotent for a clean database and uses IF NOT EXISTS / DO blocks.
 --
 -- Re-running this file on a database that already holds data does NOT drop
 -- or truncate anything. Schema migrations are handled separately later.
 
-CREATE SCHEMA IF NOT EXISTS steam AUTHORIZATION steam_app;
+CREATE SCHEMA IF NOT EXISTS steam;
 SET search_path TO steam, public;
 
 -- ---------------------------------------------------------------------------
