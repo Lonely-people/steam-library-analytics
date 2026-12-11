@@ -43,8 +43,11 @@ class Config:
 
     DB_HOST = os.environ.get("DB_HOST", "127.0.0.1")
     DB_PORT = _get_int("DB_PORT", 15432)
-    DB_NAME = os.environ.get("DB_NAME", "steam_library")
-    DB_USER = os.environ.get("DB_USER", "steam_app")
+    # No default database or role: a silent fallback would point a fresh
+    # clone at the developer's populated database. validate_config() in
+    # database/db.py refuses to connect until these are set explicitly.
+    DB_NAME = os.environ.get("DB_NAME", "")
+    DB_USER = os.environ.get("DB_USER", "")
     DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
     DB_SSLMODE = os.environ.get("DB_SSLMODE", "prefer")
 

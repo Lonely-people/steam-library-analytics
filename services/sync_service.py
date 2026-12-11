@@ -23,7 +23,7 @@ from typing import Any
 
 import psycopg2
 
-from database.db import get_connection
+from database.db import DatabaseConfigError, get_connection
 from services import steam_api
 from services.steam_api import OwnedGame
 
@@ -141,7 +141,7 @@ def _safe_finish_log(
     """Best-effort log update: never let a vanished database mask the result."""
     try:
         _finish_log(sync_id, status, fetched_count, message)
-    except psycopg2.Error as exc:
+    except (psycopg2.Error, DatabaseConfigError) as exc:
         logger.error("steam sync: could not finalise log: %s", type(exc).__name__)
 
 
@@ -196,10 +196,10 @@ def sync_steam_library(steam_id64: str | None = None) -> SyncResult:
     """
     try:
         sync_id = _record_running_log()
-    except psycopg2.Error as exc:
-        # Database unreachable: return a normal failed result so callers
-        # (e.g. the login callback) can show a friendly notice instead of a
-        # 500 error page.
+    except (psycopg2.Error, DatabaseConfigError) as exc:
+        # Database unreachable or not configured for this deployment: return
+        # a normal failed result so callers (e.g. the login callback) can show
+        # a friendly notice instead of a 500 error page.
         message = f"database unavailable ({type(exc).__name__})"
         logger.error("steam sync: could not open sync log: %s", message)
         return SyncResult(status="failed", message=message, error_code="other")

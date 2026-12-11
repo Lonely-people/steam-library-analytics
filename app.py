@@ -3,6 +3,12 @@
 from flask import Flask, jsonify
 
 from config import Config, resolve_secret_key
+from database.db import DatabaseConfigError
+
+DB_NOT_CONFIGURED_MESSAGE = (
+    "Database is not configured for this deployment. Set DB_NAME, DB_USER "
+    "and DB_PASSWORD in .env as described in README section 2."
+)
 
 
 def create_app() -> Flask:
@@ -12,6 +18,14 @@ def create_app() -> Flask:
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
     )
+
+    @app.errorhandler(DatabaseConfigError)
+    def _handle_database_config_error(_exc: DatabaseConfigError):
+        # The message is deliberately static: the exception text names the
+        # variable but the response never echoes configured values.
+        return jsonify(
+            {"error": DB_NOT_CONFIGURED_MESSAGE, "error_code": "db_not_configured"}
+        ), 503
 
     from routes.auth import bp as auth_bp
     from routes.games import bp as games_bp

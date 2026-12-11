@@ -29,3 +29,22 @@ def test_health_endpoint_returns_ok(client):
     response = client.get("/api/health")
     assert response.status_code == 200
     assert response.get_json()["status"] == "ok"
+
+
+def test_api_returns_503_when_database_is_not_configured(client, monkeypatch):
+    """A fresh clone with placeholders must get an actionable error, not data
+    from whichever database the placeholder happens to name."""
+    from database.db import DatabaseConfigError
+    from services import game_service
+
+    def unconfigured(**_kwargs):
+        raise DatabaseConfigError("DB_NAME still contains the placeholder")
+
+    monkeypatch.setattr(game_service, "list_games", unconfigured)
+
+    response = client.get("/api/games")
+
+    assert response.status_code == 503
+    body = response.get_json()
+    assert body["error_code"] == "db_not_configured"
+    assert "README" in body["error"]

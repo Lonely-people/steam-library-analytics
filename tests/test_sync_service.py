@@ -164,3 +164,21 @@ def test_sync_returns_failed_when_connection_fails_midway(monkeypatch):
     result = sync_service.sync_steam_library(steam_id64="76561198000000000")
     assert result.status == "failed"
     assert result.error_code == "other"
+
+
+def test_sync_returns_failed_when_database_is_not_configured(monkeypatch):
+    """A missing DB_NAME/DB_USER is a configuration problem, not a crash.
+
+    The Steam login callback calls sync right after a successful OpenID
+    check; it must still show a friendly notice instead of a 500 page.
+    """
+    from database.db import DatabaseConfigError
+
+    def unconfigured():
+        raise DatabaseConfigError("DB_NAME is not set")
+
+    monkeypatch.setattr(sync_service, "_record_running_log", unconfigured)
+
+    result = sync_service.sync_steam_library(steam_id64="76561198000000000")
+    assert result.status == "failed"
+    assert result.error_code == "other"

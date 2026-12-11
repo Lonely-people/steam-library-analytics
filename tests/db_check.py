@@ -19,7 +19,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import psycopg2
 
-from database.db import describe_target, run_select_one, transaction
+from database.db import (
+    DatabaseConfigError,
+    describe_target,
+    run_select_one,
+    transaction,
+)
 
 
 def _server_version() -> str:
@@ -33,6 +38,11 @@ def main() -> int:
     print(f"target: {describe_target()}")
     try:
         value = run_select_one("SELECT 1")
+    except DatabaseConfigError as exc:
+        print(f"database is not configured: {exc}", file=sys.stderr)
+        print("Fill DB_NAME, DB_USER and DB_PASSWORD in .env (see README section 2).",
+              file=sys.stderr)
+        return 1
     except psycopg2.OperationalError as exc:
         # OperationalError messages can contain host/user but not the password.
         first_line = str(exc).strip().splitlines()[0]
