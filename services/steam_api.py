@@ -191,9 +191,9 @@ def _ensure_configured(steam_id64: str | None = None) -> None:
 def parse_owned_games(payload: Any) -> OwnedGamesResult:
     """Validate and convert a GetOwnedGames JSON payload.
 
-    A missing ``response`` key or a missing ``games`` list is a real error:
-    an empty library must arrive as ``games: []``. Treating a malformed
-    payload as "empty library" would risk wiping local data later.
+    A missing ``response`` object, or one with neither ``games`` nor
+    ``game_count``, is an error. A response with ``game_count`` but no
+    ``games`` field is accepted as an empty list.
     """
     if not isinstance(payload, dict):
         raise SteamResponseError("Steam response is not a JSON object")
@@ -215,6 +215,8 @@ def parse_owned_games(payload: Any) -> OwnedGamesResult:
     if "game_count" not in response and "games" not in response:
         raise SteamResponseError("Steam response has neither 'games' nor 'game_count'")
 
+    # Steam may omit the list when a count is present; an empty result is
+    # handled by the sync service without deleting existing local games.
     raw_games = response.get("games", [])
     if not isinstance(raw_games, list):
         raise SteamResponseError("Steam 'games' field is not a list")
@@ -459,6 +461,8 @@ def parse_app_details(
         if names:
             developer = ", ".join(names)[:255]
 
+    # An absent or malformed store flag stays unknown; it is not evidence
+    # that the game is paid or that the user's acquisition was free.
     is_free = data.get("is_free")
     is_free_to_play = is_free if isinstance(is_free, bool) else None
 
@@ -529,6 +533,8 @@ def fetch_app_details(
     try:
         english_payload = _fetch_app_details_json(appid, "english", effective_timeout)
     except SteamRateLimitError:
+        # Unlike a missing translation, rate limiting must stop the caller's
+        # batch so it does not immediately send more requests.
         raise
     except SteamAPIError:
         return details
@@ -590,6 +596,8 @@ def parse_player_achievements(appid: int, payload: Any) -> PlayerAchievements:
             f"Steam achievements request failed for app {appid}: {error_text or 'unknown error'}"
         )
 
+    # A successful response without a list represents no achievements;
+    # a failed response is classified above before reaching this fallback.
     raw_achievements = playerstats.get("achievements")
     if raw_achievements is None:
         return PlayerAchievements(
