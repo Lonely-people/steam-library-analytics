@@ -57,6 +57,8 @@ def steam_login():
 
 @bp.get("/auth/steam/callback")
 def steam_callback():
+    # Consume the pending login state even on failure, so the same callback
+    # cannot be accepted again without starting a fresh login.
     expected_return_to = session.pop(_SESSION_RETURN_TO, "")
     expected_nonce = session.pop(_SESSION_NONCE, "")
     # The callback target is the same-origin relative path baked into
@@ -128,6 +130,8 @@ def steam_logout():
 @bp.get("/api/auth/me")
 def current_user():
     user = session.get(_SESSION_USER)
+    # The sync notice is a one-time message; polling this endpoint later
+    # should not display an old login result again.
     notice = session.pop(_SESSION_NOTICE, None)
     configured_fallback = steam_api.configured_steam_id() is not None
     if not user:

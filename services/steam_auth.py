@@ -115,7 +115,8 @@ def verify_callback(
         if required not in signed:
             raise SteamOpenIDError("OpenID assertion omits a required signed field")
 
-    # Verify the signature with Steam using only the assertion fields.
+    # Verify with the configured Steam endpoint, not a URL supplied by the
+    # callback. Forward only OpenID fields and change mode for verification.
     verification = {key: value for key, value in args.items() if key.startswith("openid.")}
     verification["openid.mode"] = "check_authentication"
 
