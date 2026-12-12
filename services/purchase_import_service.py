@@ -1205,6 +1205,8 @@ def _fingerprint(
     purchase_type: str,
     status: str,
 ) -> tuple[int, str | None, str, str, str]:
+    # Notes are deliberately excluded: they describe a purchase but do not
+    # distinguish it for the preview's possible-duplicate warning.
     if isinstance(purchase_date, (dt.date, dt.datetime)):
         date_text = _row_date(purchase_date).isoformat() if _row_date(purchase_date) else None
     elif isinstance(purchase_date, str):
@@ -1230,6 +1232,8 @@ class _GameIndex:
             self._by_name.setdefault(normalize_name(game.game_name), []).append(game)
 
     def match(self, item: ParsedItem) -> tuple[int | None, str | None, str, list[int]]:
+        # Prefer an exact AppID match; if none exists, try normalized names
+        # and require a single candidate before selecting a game.
         if item.steam_appid is not None:
             hits = self._by_appid.get(item.steam_appid, [])
             if len(hits) == 1:
@@ -1396,6 +1400,8 @@ def build_preview(
             and not item.requires_cny_conversion
             and not is_duplicate
         )
+        # Only rows selected by default can make a later row a batch duplicate;
+        # rows requiring user input must not suppress an otherwise ready row.
         if ready and fingerprint is not None:
             seen_in_batch.add(fingerprint)
 
@@ -1509,6 +1515,7 @@ def commit_import(items: Any) -> dict[str, int]:
     The importer deliberately does not de-duplicate here: the preview marks
     suspicious rows and the user can still confirm a genuine second copy.
     """
+    # Reject malformed selections before opening the write transaction.
     rows = _validate_commit_items(items)
 
     conn = get_connection()
