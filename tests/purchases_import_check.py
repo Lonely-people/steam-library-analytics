@@ -1,3 +1,4 @@
+# 验证 purchases import 相关行为；实际数据库检查需使用调用者配置的环境。
 """S9-2 verification: import HTTP endpoints against the real database.
 
 Exercises template download, preview (JSON body and multipart upload) and

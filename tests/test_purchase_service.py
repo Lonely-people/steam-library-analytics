@@ -1,3 +1,4 @@
+# 使用测试数据验证 purchase service 相关行为与边界条件。
 """Unit tests for purchase-service validation that need no database."""
 
 import datetime as dt

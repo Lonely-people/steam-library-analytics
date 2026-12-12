@@ -1,3 +1,4 @@
+# 使用测试数据验证 steam api 相关行为与边界条件。
 """Tests for the Steam API adapter.
 
 All payloads come from tests/fixtures and are SIMULATED data. Network calls

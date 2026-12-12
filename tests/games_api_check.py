@@ -1,3 +1,4 @@
+# 验证 games api 相关行为；实际数据库检查需使用调用者配置的环境。
 """S5 API verification against the real database and Flask test client.
 
 Uses the Flask test client (no network) but the real openGauss database.

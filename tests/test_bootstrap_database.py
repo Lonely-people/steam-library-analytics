@@ -1,3 +1,4 @@
+# 使用测试数据验证 bootstrap database 相关行为与边界条件。
 from unittest.mock import MagicMock, patch
 
 import psycopg2

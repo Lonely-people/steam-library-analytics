@@ -1,3 +1,4 @@
+// 在页面绘制前恢复主题，并同步主题切换控件。
 /* Theme controller: applies light/dark Bootstrap theme before first paint
  * and persists the user's preference in localStorage. */
 (function () {

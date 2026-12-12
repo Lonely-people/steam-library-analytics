@@ -1,3 +1,4 @@
+// 加载总览指标并展示最近同步状态。
 /* Dashboard KPI tiles and recent Steam sync history timeline. */
 (function () {
   "use strict";

@@ -1,3 +1,4 @@
+# 使用测试数据验证 smoke 相关行为与边界条件。
 """Smoke test: the Flask app can be created and serves the library page."""
 
 import pytest

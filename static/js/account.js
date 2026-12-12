@@ -1,3 +1,4 @@
+// 处理共享导航中的 Steam 登录提示与退出操作。
 /* Navbar account behaviour and login notices, shared by every page.
  *
  * The Steam sign-out button and the one-shot login notice both live in

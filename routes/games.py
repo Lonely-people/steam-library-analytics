@@ -1,3 +1,4 @@
+# 提供游戏库、同步和批量更新的 HTTP 接口。
 """Game and sync routes.
 
 Routes only read HTTP input, call the service layer and shape the JSON
@@ -238,6 +239,7 @@ def trigger_sync():
     return jsonify(payload), (200 if result.status == "success" else 502)
 
 
+# 限制每批数量并校验跳过列表，供元数据与成就同步共用。
 def _parse_batch_params() -> tuple[int, set[int]] | tuple[None, Any]:
     """Read {limit, skip_appids} for batch Steam sync endpoints."""
     data = request.get_json(silent=True)
@@ -287,6 +289,7 @@ def enrich_metadata():
 
 
 @bp.post("/steam/achievements")
+# 成就同步使用当前会话或已配置的 Steam 身份。
 def sync_achievements():
     steam_id64 = _session_steam_id() or steam_api.configured_steam_id()
     if not steam_id64:

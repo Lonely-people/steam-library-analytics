@@ -1,3 +1,4 @@
+# 使用测试数据验证 steam auth routes 相关行为与边界条件。
 """Route-level tests for Steam login session handling (no live Steam calls)."""
 
 from __future__ import annotations

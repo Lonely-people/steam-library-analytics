@@ -1,3 +1,4 @@
+# 使用测试数据验证 game service 相关行为与边界条件。
 """Unit tests for game-service helpers that need no database."""
 
 import pytest

@@ -1,3 +1,4 @@
+# 使用测试数据验证 stats service 相关行为与边界条件。
 """Unit tests for statistics helpers that need no database."""
 
 from decimal import Decimal

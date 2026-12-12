@@ -1,3 +1,4 @@
+# 从数据库聚合总览、成本排行和消费趋势。
 """按照 PLAN.md 第 7 节的定义聚合统计数据。
 
 这里使用的统计口径：
@@ -32,6 +33,7 @@ def _money(value: Any) -> str:
     return str(Decimal(value or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
+# 分母为零时返回未知，避免将无数据误表示为零。
 def _rate(numerator: int, denominator: int) -> float | None:
     # 空游戏库没有有意义的百分比，而不是 0%。
     if denominator <= 0:
@@ -141,6 +143,7 @@ def genre_breakdown() -> list[dict[str, Any]]:
     return items
 
 
+# 已知成本排行依赖购买记录完整性，并单独处理零成本。
 def cost_ranking(*, order: str = "expensive") -> dict[str, list[dict[str, Any]]]:
     """返回付费游戏每小时成本排行、付费吃灰榜和零成本列表。
 
@@ -205,6 +208,7 @@ def cost_ranking(*, order: str = "expensive") -> dict[str, list[dict[str, Any]]]
     }
 
 
+# 按购买日期聚合消费，缺少日期的记录无法归入年份。
 def yearly_spend() -> list[dict[str, Any]]:
     """按自然年统计净支付，排除退款和无日期的记录。
 

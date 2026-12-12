@@ -1,3 +1,4 @@
+# 使用测试数据验证 purchase import 相关行为与边界条件。
 """Tests for the purchase-import parser, matching and preview logic.
 
 All HTML/CSV/JSON samples under tests/fixtures/purchase_import are

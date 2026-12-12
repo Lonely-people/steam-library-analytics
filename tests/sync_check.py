@@ -1,3 +1,4 @@
+# 验证 sync 相关行为；实际数据库检查需使用调用者配置的环境。
 """S4 verification against the real openGauss database.
 
 Runs a scripted scenario using SIMULATED game data (never a real Steam

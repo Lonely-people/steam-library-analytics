@@ -1,3 +1,4 @@
+# 处理 Steam OpenID 登录、回调验签和本地会话。
 """Steam OpenID 2.0 login routes and session-backed current-user endpoint.
 
 The session stores only public profile fields. It never carries the Steam
@@ -30,6 +31,7 @@ def _base_url() -> str:
     return request.host_url.rstrip("/")
 
 
+# 只允许安全的站内跳转路径，避免登录后跳转到外部地址。
 def _safe_next(value: str | None) -> str:
     """Only allow same-origin relative paths, to avoid open redirects."""
     if not value or not value.startswith("/") or value.startswith("//"):
@@ -56,6 +58,7 @@ def steam_login():
 
 
 @bp.get("/auth/steam/callback")
+# 验证回调和一次性状态后建立会话，不接触 Steam 密码。
 def steam_callback():
     # 即使登录失败也消费待处理状态，避免同一回调
     # 在未重新发起登录时再次被接受。

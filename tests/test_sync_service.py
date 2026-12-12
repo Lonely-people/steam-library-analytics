@@ -1,3 +1,4 @@
+# 使用测试数据验证 sync service 相关行为与边界条件。
 """Unit tests for sync-service helpers that do not need a database.
 
 Transaction and idempotency behaviour is exercised against the real

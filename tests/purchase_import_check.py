@@ -1,3 +1,4 @@
+# 验证 purchase import 相关行为；实际数据库检查需使用调用者配置的环境。
 """S9-1 verification: preview matching and commit against the real database.
 
 Samples come from tests/fixtures/purchase_import and are SIMULATED. The

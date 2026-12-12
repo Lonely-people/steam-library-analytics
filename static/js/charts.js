@@ -1,3 +1,4 @@
+// 加载统计数据并按当前语言和主题渲染图表。
 /* Analytics charts. All numbers come from the stats API; only formatting,
  * theme palettes and labels live here, so the display language never alters data. */
 (function () {
@@ -405,6 +406,7 @@
     box.appendChild(badges);
   }
 
+  // 主题或语言变化后重新绘制缓存数据。
   function redrawAll() {
     // 显示设置改变时重新渲染缓存的 API 结果，
     // 无需在浏览器重新计算统计或再次请求。

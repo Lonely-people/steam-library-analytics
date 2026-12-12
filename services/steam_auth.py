@@ -1,3 +1,4 @@
+# 构造并验证 Steam OpenID 断言，不处理用户密码。
 """构造 Steam OpenID 2.0 登录地址并验证回调。
 
 只使用官方 OpenID 2.0 端点。应用不会接触用户的 Steam 密码或 Cookie；
@@ -82,6 +83,7 @@ def _is_valid_reply(body: str) -> bool:
     return False
 
 
+# 核对回调地址、随机状态和 Steam 验签结果后才接受身份。
 def verify_callback(
     args: dict[str, str],
     expected_return_to: str,

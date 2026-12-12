@@ -1,3 +1,4 @@
+# 使用测试数据验证 db 相关行为与边界条件。
 """Unit tests for the database helpers that do not need a live server."""
 
 import psycopg2

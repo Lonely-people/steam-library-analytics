@@ -1,3 +1,4 @@
+# 使用测试数据验证 steam auth 相关行为与边界条件。
 """Tests for the Steam OpenID adapter and login routes.
 
 All payloads are SIMULATED fixtures; ``requests`` calls are monkeypatched so

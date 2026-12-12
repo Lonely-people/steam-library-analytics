@@ -1,3 +1,4 @@
+# 验证 hidden purchase options 相关行为；实际数据库检查需使用调用者配置的环境。
 """Fix check: a hidden game's purchase record stays usable on /purchases.
 
 Reproduces the reported bug against the real database and the real API:

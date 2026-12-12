@@ -1,3 +1,4 @@
+# 验证 schema 相关行为；实际数据库检查需使用调用者配置的环境。
 """S2 verification: apply schema.sql and inspect the real openGauss structure.
 
 Run from the project root with the SSH tunnel established:

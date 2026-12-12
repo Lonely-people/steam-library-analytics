@@ -1,3 +1,4 @@
+# 解析用户提供的消费记录，预检匹配后再事务导入。
 """Purchase import: templates, parsing, preview matching and commit.
 
 Three user-supplied sources share one pipeline: the CSV/JSON template, a
@@ -176,6 +177,7 @@ _MDY_DATE_RE = re.compile(
 )
 
 
+# 保留币种信息；无法确定的金额或币种不能当作零元。
 def parse_money(text: str) -> Money:
     """Split a display amount into (absolute value, currency, sign)."""
     cleaned = " ".join(str(text).replace(" ", " ").split())
@@ -493,6 +495,7 @@ def _quantise(amount: Decimal) -> Decimal:
     return amount.quantize(CENT, rounding=ROUND_HALF_UP)
 
 
+# 组合包金额按分分配，保证分摊后的总额与原交易一致。
 def _split_amounts(total: Decimal | None, count: int) -> list[Decimal | None]:
     """Split one order total into equal, cent-accurate per-product amounts.
 
@@ -645,6 +648,7 @@ def _transaction_items(
     return items, None
 
 
+# 解析用户自行提供的 Steam 历史页面，不发起登录抓取。
 def parse_steam_html(content: str) -> ParseResult:
     parser = _SteamHistoryHTMLParser()
     parser.feed(content)
@@ -709,6 +713,7 @@ def _group_pasted_rows(lines: Sequence[str]) -> list[str]:
     return rows
 
 
+# 兼容用户从消费历史复制的多行表格文本。
 def parse_pasted_text(content: str) -> ParseResult:
     lines = [
         line
@@ -1099,6 +1104,7 @@ def parse_json(content: str) -> ParseResult:
 # --- format detection and dispatch -----------------------------------------
 
 
+# 根据内容识别导入格式，避免依赖文件扩展名。
 def detect_format(content: str) -> str:
     sample = content.replace("﻿", "")
     stripped = sample.lstrip()
@@ -1198,6 +1204,7 @@ def _row_date(value: Any) -> dt.date | None:
     return None
 
 
+# 使用规范化字段识别重复记录，供预检阶段提示。
 def _fingerprint(
     game_id: int,
     purchase_date: Any,
@@ -1343,6 +1350,7 @@ class PreviewItem:
         }
 
 
+# 匹配游戏并标记问题与重复项，此阶段不写入数据库。
 def build_preview(
     content: str,
     *,
@@ -1509,6 +1517,7 @@ def _validate_commit_items(items: Any) -> list[_CommitRow]:
     return rows
 
 
+# 提交前再次校验所选记录，并在单个事务内写入。
 def commit_import(items: Any) -> dict[str, int]:
     """Insert every row in one transaction; any failure rolls all of them back.
 

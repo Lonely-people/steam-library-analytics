@@ -1,3 +1,4 @@
+// 管理购买记录及导入预检、匹配和确认交互。
 /* Purchases page: list, filter by game, create/edit/delete, cost summary. */
 (function () {
   "use strict";
@@ -482,6 +483,7 @@
     return Promise.resolve({ json: { content: content, source_hint: hint } });
   }
 
+  // 先请求预检结果，再允许用户检查匹配和重复项。
   function parseImport() {
     var button = qs("import-parse");
     var label = button.textContent;
@@ -582,6 +584,7 @@
     ].join("|");
   }
 
+  // 编辑预检内容后重新判断重复项，避免提交过期判断。
   function recalcDuplicates() {
     if (!state.preview) {
       return;
@@ -1073,6 +1076,7 @@
     refreshDerived();
   }
 
+  // 提交当前选中的有效记录，由后端再次校验并事务写入。
   function submitImport() {
     var chosen = state.rows.filter(function (row) { return row.selected; });
     if (!chosen.length) {

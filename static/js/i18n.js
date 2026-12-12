@@ -1,3 +1,4 @@
+// 维护中英文字典、语言选择及页面翻译。
 /*
  * Bilingual dictionary (zh-CN default, en fallback chain: en -> zh-CN -> key).
  *
@@ -717,6 +718,7 @@
     return DICT[saved] ? saved : DEFAULT_LANG;
   }
 
+  // 保存语言选择，并刷新当前页面的翻译。
   function setLang(lang) {
     if (!DICT[lang]) {
       return;
@@ -731,6 +733,7 @@
     document.dispatchEvent(new CustomEvent("languagechange", { detail: { lang: lang } }));
   }
 
+  // 缺少翻译时使用回退值，避免页面出现空文本。
   function t(key, vars) {
     var lang = getLang();
     var value = (DICT[lang] && DICT[lang][key]);

@@ -1,3 +1,4 @@
+# 提供统计页面和聚合数据接口。
 """Statistics API and the analytics/dashboard pages."""
 
 from __future__ import annotations

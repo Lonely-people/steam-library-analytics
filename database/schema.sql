@@ -1,3 +1,4 @@
+-- 定义六张核心表、约束和索引；重复执行不删除已有数据。
 -- Steam personal library and play-cost analysis: core schema (v1.0)
 --
 -- Target: openGauss 7.0.0-RC3 (PostgreSQL-compatible dialect).

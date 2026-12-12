@@ -1,3 +1,4 @@
+# 创建 Flask 应用并装配路由、错误处理和共享模板上下文。
 """Flask entry point for the Steam library and play-cost analysis system."""
 
 from flask import Flask, jsonify

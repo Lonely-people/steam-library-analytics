@@ -1,3 +1,4 @@
+# 提供首页跳转和游戏库页面入口。
 """Page routes that render Jinja2 templates."""
 
 from __future__ import annotations

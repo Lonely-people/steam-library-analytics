@@ -1,3 +1,4 @@
+// 提供页面共用的请求、提示、图标和确认对话框。
 /* Shared UI helpers: inline SVG icons, toast notifications, fetch wrapper,
  * currency formatting and unified Bootstrap confirmation modal. */
 (function () {

@@ -1,3 +1,4 @@
+# 管理游戏库记录、筛选和获取方式更新。
 """Game catalogue service: listing, search, filtering and CRUD.
 
 Business rules enforced here (from PLAN.md / CLAUDE.md):
@@ -161,6 +162,7 @@ _STORE_FREE_COND = (
 )
 
 
+# 筛选、排序和分页由数据库执行，再补充游戏题材。
 def list_games(
     *,
     search: str | None = None,
@@ -432,6 +434,7 @@ def _apply_entry_updates(
     )
 
 
+# 一次事务更新所选游戏的获取方式或记录完整性。
 def bulk_update_games(
     game_ids: Any,
     *,
@@ -489,6 +492,7 @@ def count_store_free_candidates() -> int:
         conn.close()
 
 
+# 商店免费标记只用于筛选候选，确认后才更新个人获取方式。
 def apply_store_free_candidates(*, mark_records_complete: Any = True) -> int:
     """Set visible store-free unknown games without purchases to free_to_play."""
     if not isinstance(mark_records_complete, bool):
@@ -517,6 +521,7 @@ def apply_store_free_candidates(*, mark_records_complete: Any = True) -> int:
     return len(ids)
 
 
+# 区分手动游戏删除与 Steam 同步游戏隐藏，保护已有记录。
 def delete_game(game_id: int, *, force: bool = False) -> str:
     """Delete a manual game, or hide a Steam game.
 

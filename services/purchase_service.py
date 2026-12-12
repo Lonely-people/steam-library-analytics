@@ -1,3 +1,4 @@
+# 管理购买记录，并按完整性和退款状态计算成本。
 """Purchase-record service: CRUD plus cost semantics.
 
 Cost rules from PLAN.md §4.3 / §7:
@@ -223,6 +224,7 @@ def _clean_status(value: Any) -> str:
     return value
 
 
+# 仅依据实际购买记录推导获取方式，不使用商店当前价格。
 def infer_acquisition_from_purchase(
     *,
     status: str,
@@ -247,6 +249,7 @@ def infer_acquisition_from_purchase(
     return None
 
 
+# 只提升未知获取方式，保留用户已明确设置的类型。
 def promote_unknown_acquisition(cur, library_ids: Sequence[int], target: str) -> int:
     """Promote library entries from 'unknown' to ``target`` without overwriting user edits."""
     if not library_ids or target not in ("paid", "gift"):
@@ -352,6 +355,7 @@ def delete_purchase(purchase_id: int) -> None:
         conn.close()
 
 
+# 成本统计同时考虑退款、记录完整性与零游玩时长。
 def cost_summary(game_id: int) -> CostSummary:
     """Aggregate a game's purchase records into a cost view.
 

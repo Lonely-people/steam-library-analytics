@@ -1,3 +1,4 @@
+# 使用测试数据验证 steam enrich 相关行为与边界条件。
 """Tests for store appdetails parsing and the enrichment batch orchestration."""
 
 from __future__ import annotations

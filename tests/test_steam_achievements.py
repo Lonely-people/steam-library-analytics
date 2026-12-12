@@ -1,3 +1,4 @@
+# 使用测试数据验证 steam achievements 相关行为与边界条件。
 """Tests for GetPlayerAchievements parsing, batch sync, and HTTP routes.
 
 All payloads and API responses are SIMULATED; no live Steam calls are made.

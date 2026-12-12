@@ -1,3 +1,4 @@
+// 管理游戏库筛选、编辑、批量设置和 Steam 同步交互。
 /* Library page behaviour: fetch, filter, sort, create, edit, hide, delete. */
 (function () {
   "use strict";
@@ -101,6 +102,7 @@
     return wrap;
   }
 
+  // 区分未同步、无成就和已同步的成就进度。
   function renderAchievementCell(game) {
     var td = document.createElement("td");
     if (
@@ -761,6 +763,7 @@
     if (onClose) onClose();
   }
 
+  // 按批请求并更新进度，允许跳过失败项目后继续。
   function runBatchSync(cfg) {
     var button = qs(cfg.buttonId);
     var progress = qs(cfg.progressId);
@@ -1021,6 +1024,7 @@
       .catch(function () { /* optional hint banner */ });
   }
 
+  // 由用户确认后应用商店免费候选，避免自动覆盖个人判断。
   function applyStoreFreeCandidates() {
     var count = state.freeCandidates;
     if (count <= 0) {

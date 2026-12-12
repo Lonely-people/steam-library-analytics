@@ -1,3 +1,4 @@
+# 封装 Steam 公共接口、响应校验和错误分类。
 """Steam Web API adapter for the owned-games and player-summary endpoints.
 
 Only the public endpoints are used; the API key never appears in exceptions,
@@ -168,6 +169,7 @@ def configured_steam_id() -> str | None:
     return value
 
 
+# 请求游戏名称和已玩过的免费游戏，未玩免费游戏仍可能缺失。
 def build_params(steam_id64: str | None = None) -> dict[str, str]:
     """Request parameters for GetOwnedGames."""
     return {
@@ -188,6 +190,7 @@ def _ensure_configured(steam_id64: str | None = None) -> None:
         raise SteamConfigError("SteamID64 is not configured")
 
 
+# 校验 Steam 响应结构，隐私受限或缺失数据不能视为完整游戏库。
 def parse_owned_games(payload: Any) -> OwnedGamesResult:
     """Validate and convert a GetOwnedGames JSON payload.
 
@@ -426,6 +429,7 @@ def _genre_names(
     return genres
 
 
+# 提取商店元数据和题材，不把商店标价作为个人历史支出。
 def parse_app_details(
     appid: int,
     payload: Any,
@@ -568,6 +572,7 @@ def _fetch_app_details_json(appid: int, language: str, timeout: int) -> Any:
         raise SteamResponseError("Store returned a non-JSON body") from exc
 
 
+# 区分尚未同步与无成就；后者使用零解锁、零总数。
 def parse_player_achievements(appid: int, payload: Any) -> PlayerAchievements:
     """Parse a GetPlayerAchievements JSON payload into unlocked/total counts.
 

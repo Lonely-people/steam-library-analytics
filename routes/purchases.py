@@ -1,3 +1,4 @@
+# 提供购买记录及导入预检、提交接口。
 """Purchase-record routes and the purchases page."""
 
 from __future__ import annotations
@@ -182,6 +183,7 @@ def _import_content() -> tuple[str | None, str, str | None]:
 
 
 @bp.post("/api/purchases/import/preview")
+# 预检只解析和匹配记录，不写入购买数据。
 def import_preview():
     content, source_hint, message = _import_content()
     if content is None:
@@ -194,6 +196,7 @@ def import_preview():
 
 
 @bp.post("/api/purchases/import/commit")
+# 仅在用户确认后提交所选导入记录。
 def import_commit():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):

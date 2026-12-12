@@ -1,3 +1,4 @@
+# 交互式初始化独立数据库和业务账户，并生成私有配置。
 """Create a personal openGauss database over an existing local SSH tunnel."""
 
 import getpass
@@ -22,6 +23,7 @@ def identifier(prompt):
     return value
 
 
+# 通过标准输入传递 SQL，避免将敏感语句放入远程命令参数。
 def remote_sql(target, container, db_port, statement):
     """Run gsql as container OS user omm; SQL travels through SSH stdin."""
     command = shlex.join(["docker", "exec", "-i", "--user", "omm", container,
@@ -97,6 +99,7 @@ def bootstrap(port, target, container, db_port, database, user, password, env_pa
                            "网络中断时对象状态可能不确定；未自动删除任何对象，请由管理员检查后处理。") from None
 
 
+# 以受限权限创建配置文件，避免泄露数据库凭据。
 def _private_opener(path, flags):
     import os
     # The generated environment file contains the database password and

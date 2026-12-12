@@ -1,3 +1,4 @@
+# 验证 db 相关行为；实际数据库检查需使用调用者配置的环境。
 """S1 verification: connect to the real openGauss instance and run SELECT 1.
 
 Run from the project root with the tunnel already established:

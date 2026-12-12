@@ -1,3 +1,4 @@
+# 验证 steam 相关行为；实际数据库检查需使用调用者配置的环境。
 """S3 check against the real Steam Web API.
 
 Run after filling STEAM_API_KEY and STEAM_ID64 in .env:

@@ -1,3 +1,4 @@
+# 验证 complete defaults 相关行为；实际数据库检查需使用调用者配置的环境。
 """Verify the new completion defaults against the real database.
 
 Covers the three user-facing paths this change touches:

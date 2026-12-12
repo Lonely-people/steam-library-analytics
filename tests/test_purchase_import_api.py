@@ -1,3 +1,4 @@
+# 使用测试数据验证 purchase import api 相关行为与边界条件。
 """API tests for the purchase-import endpoints.
 
 Database reads are monkeypatched so these run without a live server; the

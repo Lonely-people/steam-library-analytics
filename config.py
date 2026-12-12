@@ -1,3 +1,4 @@
+# 集中读取运行配置；敏感值来自环境变量，不写入前端。
 """Application configuration, read from environment variables with safe defaults."""
 
 import os

@@ -1,3 +1,4 @@
+# 校验数据库配置并提供连接与事务边界。
 """openGauss connection, transaction and parameterized-query helpers.
 
 Secrets stay in ``config.Config``; nothing here ever formats a connection
@@ -35,6 +36,7 @@ def _is_placeholder(value: str) -> bool:
     return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
 
 
+# 连接前拒绝缺失或示例配置，避免误连共享数据库。
 def validate_config() -> None:
     """Refuse to connect until this deployment has its own database settings.
 
@@ -95,6 +97,7 @@ def get_connection() -> psycopg2.extensions.connection:
 
 
 @contextmanager
+# 统一管理事务：成功提交，异常时回滚并释放资源。
 def transaction() -> Iterator[psycopg2.extensions.cursor]:
     """Yield a cursor inside a transaction; commit on success, roll back on error.
 

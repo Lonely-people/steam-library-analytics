@@ -1,3 +1,4 @@
+# 验证 stats 相关行为；实际数据库检查需使用调用者配置的环境。
 """S7 verification: statistics aggregates cross-checked against raw SQL.
 
 Seeds a controlled data set with a multi-genre game, an uncategorised game,

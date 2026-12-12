@@ -1,3 +1,4 @@
+# 验证 purchases 相关行为；实际数据库检查需使用调用者配置的环境。
 """S6 verification: purchase CRUD and cost semantics on the real database.
 
 Covers the cases the cost rules hinge on: paid, refunded, zero-cost,

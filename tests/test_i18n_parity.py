@@ -1,3 +1,4 @@
+# 使用测试数据验证 i18n parity 相关行为与边界条件。
 """S8 comprehensive tests.
 
 Two layers:

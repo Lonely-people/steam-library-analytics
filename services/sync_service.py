@@ -1,3 +1,4 @@
+# 协调游戏库同步、商店元数据与成就进度的分批更新。
 """Steam library synchronisation into openGauss.
 
 Design constraints from PLAN.md that this module enforces:
@@ -145,6 +146,7 @@ def _safe_finish_log(
         logger.error("steam sync: could not finalise log: %s", type(exc).__name__)
 
 
+# 按 Steam AppID 幂等写入，避免重复同步生成重复游戏。
 def upsert_games(cur, games: Iterable[OwnedGame]) -> tuple[int, int]:
     """Write games + library entries on an existing cursor.
 
@@ -184,6 +186,7 @@ def _classify_sync_error(exc: steam_api.SteamAPIError) -> str:
     return "other"
 
 
+# 先获取并验证远端数据，再写入数据库；失败不会清空本地库。
 def sync_steam_library(steam_id64: str | None = None) -> SyncResult:
     """Fetch owned games from Steam and persist them.
 
@@ -451,6 +454,7 @@ def _apply_app_details(game_id: int, details: steam_api.AppDetails) -> int:
     return len(genre_rows)
 
 
+# 按批获取公开商店数据，遇到限流时保留已完成的进度。
 def enrich_steam_metadata(
     limit: int = 10,
     skip_appids: set[int] | None = None,
@@ -599,6 +603,7 @@ def _apply_player_achievements(
         conn.close()
 
 
+# 分批同步成就，跳过未游玩游戏并保留已完成的结果。
 def sync_steam_achievements(
     steam_id64: str | None = None,
     limit: int = 10,
