@@ -91,9 +91,8 @@ FROM steam.games g
 LEFT JOIN steam.library_entries e ON e.game_id = g.game_id
 """
 
-# Genre lookup is a second query rather than a JSON aggregate: openGauss's
-# json_agg/json_build_object support is not guaranteed across versions, and
-# a failure there would break the whole game list.
+# 单独查询题材：不同 openGauss 版本不一定支持 JSON 聚合函数，
+# 若在游戏列表中直接使用，兼容性问题会导致整个列表失败。
 _GENRES_FOR_GAMES_SQL = """
 SELECT gg.game_id, gr.genre_id, gr.name_zh, gr.name_en, gr.steam_genre_id
 FROM steam.game_genres gg
@@ -151,8 +150,7 @@ def _row_to_record(row, genres=()) -> GameRecord:
     )
 
 
-# Store status is only a candidate hint: preserve explicit acquisition
-# choices and exclude games with purchase history from the suggested fill.
+# 商店状态仅用于提示候选；保留用户明确选择的获取方式，排除已有购买记录的游戏。
 _STORE_FREE_COND = (
     "g.is_free_to_play = TRUE "
     "AND COALESCE(e.acquisition_type, 'unknown') = 'unknown' "
@@ -207,7 +205,7 @@ def list_games(
     if genre_id is not None:
         if genre_id < 0:
             raise GameValidationError("invalid genre_id filter")
-        # Zero is the UI's synthetic uncategorised bucket, not a genre row.
+        # 零表示界面虚拟的“未分类”分组，并非题材表中的记录。
         if genre_id == 0:
             conditions.append(
                 "NOT EXISTS (SELECT 1 FROM steam.game_genres gg WHERE gg.game_id = g.game_id)"
@@ -222,8 +220,7 @@ def list_games(
         conditions.append(_STORE_FREE_COND)
 
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
-    # SQL ordering cannot use a value placeholder; interpolate only a clause
-    # selected from the validated allowlist above.
+    # SQL 排序子句不能使用值占位符，只能拼接上方白名单中已校验的子句。
     order_by = SORT_OPTIONS[sort]
 
     conn = get_connection()
@@ -357,8 +354,7 @@ def update_game(game_id: int, data: dict[str, Any]) -> GameRecord:
                 "updated_at = now() WHERE game_id = %s",
                 (name, developer, game_id),
             )
-            # Manual games created before their library entry exists are
-            # covered by an upsert-like guard.
+            # 对尚无游戏库记录的手动游戏，通过类似 upsert 的方式补齐。
             cur.execute(
                 "UPDATE steam.library_entries SET acquisition_type = %s, "
                 "purchase_records_complete = %s, is_hidden = %s, "
@@ -406,7 +402,7 @@ def _apply_entry_updates(
     placeholders = ", ".join(["%s"] * len(ids))
     set_clauses: list[str] = []
     set_params: list[Any] = []
-    # None means leave a field untouched; False is an explicit update.
+    # None 表示不修改该字段；False 表示明确更新为假。
     if acquisition_type is not None:
         set_clauses.append("acquisition_type = %s")
         set_params.append(acquisition_type)
@@ -461,8 +457,7 @@ def bulk_update_games(
                 tuple(ids),
             )
             found = {row[0] for row in cur.fetchall()}
-            # Reject the whole selection if any game is missing, before
-            # creating entries or applying updates to the remaining games.
+            # 任一游戏不存在时拒绝整批操作，不创建记录或更新其余游戏。
             if len(found) != len(ids):
                 raise GameNotFoundError("game not found")
             _apply_entry_updates(

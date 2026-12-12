@@ -33,7 +33,7 @@ def remote_sql(target, container, db_port, statement):
         input=statement + "\n", text=True, capture_output=True, timeout=60, check=False,
     )
     if result.returncode:
-        # gsql diagnostics can include the SQL statement and its password.
+        # gsql 错误信息可能包含 SQL 语句及其中的密码。
         raise RuntimeError("SSH、Docker 或 gsql 执行失败；详细输出已隐藏以保护密码。")
     return result.stdout.strip()
 
@@ -44,7 +44,7 @@ def bootstrap(port, target, container, db_port, database, user, password, env_pa
         raise ValueError(".env 已存在；为避免覆盖，初始化已停止。")
     completed = []
     try:
-        # Names are restricted by main() before being included in SQL.
+        # 名称在写入 SQL 前已由 main() 校验。
         if not NAME.fullmatch(database) or not NAME.fullmatch(user):
             raise ValueError("数据库或账号名称不合法。")
         if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", container):
@@ -58,8 +58,7 @@ def bootstrap(port, target, container, db_port, database, user, password, env_pa
             f"(SELECT count(*) FROM pg_roles WHERE rolname = '{user}');")
         if exists != "0":
             raise ValueError("数据库或业务账号已存在，或检查结果异常；未复用或修改。")
-        # gsql receives an E-string literal, so escape both backslashes and
-        # quotes before placing the password in the statement sent on stdin.
+        # gsql 使用 E 字符串字面量；通过标准输入发送密码前须转义反斜杠和引号。
         escaped = password.replace("\\", "\\\\").replace("'", "''")
         remote_sql(target, container, db_port,
                    f"CREATE USER \"{user}\" IDENTIFIED BY E'{escaped}';")
@@ -67,8 +66,7 @@ def bootstrap(port, target, container, db_port, database, user, password, env_pa
         remote_sql(target, container, db_port,
                    f"CREATE DATABASE \"{database}\" OWNER = \"{user}\" DBCOMPATIBILITY = 'A';")
         completed.append(f"数据库 {database}")
-        # Connect through the existing tunnel as the new role so it owns the
-        # schema objects, rather than creating them as the administrator.
+        # 通过现有隧道以新角色连接，由该角色而非管理员拥有 schema 对象。
         business = psycopg2.connect(host="127.0.0.1", port=port, dbname=database,
                                     user=user, password=password, connect_timeout=10,
                                     sslmode="prefer")
@@ -82,8 +80,7 @@ def bootstrap(port, target, container, db_port, database, user, password, env_pa
         values = {"DB_PORT": str(port), "DB_NAME": database, "DB_USER": user,
                   "DB_PASSWORD": password, "FLASK_SECRET_KEY": secrets.token_hex(32)}
         lines = []
-        # JSON string quoting preserves characters such as spaces and quotes
-        # when the generated values are read back from the dotenv file.
+        # 使用 JSON 字符串转义，确保 dotenv 读取时保留空格和引号等字符。
         for line in template.splitlines():
             key = line.partition("=")[0]
             lines.append(f"{key}={json.dumps(values[key], ensure_ascii=False)}"
@@ -102,8 +99,7 @@ def bootstrap(port, target, container, db_port, database, user, password, env_pa
 # 以受限权限创建配置文件，避免泄露数据库凭据。
 def _private_opener(path, flags):
     import os
-    # The generated environment file contains the database password and
-    # session secret; request owner-only permissions when creating it.
+    # 配置文件包含数据库密码和会话密钥，创建时仅允许所有者访问。
     return os.open(path, flags, 0o600)
 
 

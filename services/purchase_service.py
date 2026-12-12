@@ -72,8 +72,7 @@ class CostSummary:
     acquisition_type: str
 
     def __post_init__(self) -> None:
-        # SUM() over zero rows returns 0 (scale 0), not 0.00. Normalise once
-        # here so every consumer sees the same 2-decimal money format.
+        # SUM() 对空结果返回无小数位的 0；统一格式化为两位小数。
         object.__setattr__(self, "net_paid", self.net_paid.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
         object.__setattr__(
             self, "refunded_total", self.refunded_total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -85,8 +84,7 @@ class CostSummary:
         if not self.records_complete:
             return "unknown"
         if self.record_count == 0:
-            # A complete but empty history proves zero cost only when the
-            # acquisition type itself establishes a free or gifted game.
+            # 记录完整但为空时，只有获取方式本身表明免费或获赠才能确定零成本。
             return "free" if self.acquisition_type in (
                 "free_to_play", "free_claimed", "gift") else "none"
         return "paid" if self.net_paid > 0 else "free"
@@ -140,7 +138,7 @@ def _parse_date(value: Any) -> dt.date | None:
 def _parse_amount(value: Any) -> Decimal:
     if value is None or value == "":
         raise PurchaseValidationError("paid_amount is required")
-    # bool is an int subclass in Python, but JSON true/false are not prices.
+    # Python 的 bool 是 int 子类，但 JSON 布尔值不能作为金额。
     if isinstance(value, bool):
         raise PurchaseValidationError("paid_amount must be a number")
     try:
@@ -242,8 +240,7 @@ def infer_acquisition_from_purchase(
         return None
     if paid_amount > 0:
         return "paid"
-    # Gift inference is opt-in for callers that have a suitable import note;
-    # a zero amount on its own cannot establish how the game was acquired.
+    # 仅当调用方提供合适的导入备注时才推导礼物；零金额本身不能确定获取方式。
     if allow_gift_note and paid_amount == 0 and notes and _GIFT_NOTE_RE.search(notes):
         return "gift"
     return None
@@ -293,8 +290,7 @@ def create_purchase(data: dict[str, Any]) -> Purchase:
             )
             purchase_id = cur.fetchone()[0]
             if mark_complete:
-                # Same transaction as the insert: a record never lands with
-                # its completeness flag only half-applied.
+                # 插入记录与更新完整性标记使用同一事务，避免只完成其中一项。
                 cur.execute(
                     "UPDATE steam.library_entries SET purchase_records_complete = TRUE, "
                     "updated_at = now() WHERE library_id = %s",
@@ -365,8 +361,7 @@ def cost_summary(game_id: int) -> CostSummary:
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
-            # Keep entries with no purchases in the result; their completeness
-            # and acquisition fields still determine how cost is displayed.
+            # 保留没有购买记录的游戏，其完整性和获取方式仍会影响成本显示。
             cur.execute(
                 "SELECT e.library_id, g.game_name, e.purchase_records_complete, "
                 "COALESCE(e.play_minutes, 0), e.acquisition_type, "

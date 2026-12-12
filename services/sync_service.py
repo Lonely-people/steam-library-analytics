@@ -30,10 +30,8 @@ from services.steam_api import OwnedGame
 
 logger = logging.getLogger(__name__)
 
-# openGauss does not support PostgreSQL's ON CONFLICT, so upserts use the
-# MySQL-style ON DUPLICATE KEY UPDATE that its A compatibility mode accepts.
-# The conflict is resolved on the UNIQUE steam_appid column, so game_id is
-# preserved for existing games.
+# openGauss 的 A 兼容模式使用 ON DUPLICATE KEY UPDATE 完成更新或插入。
+# 冲突由唯一的 steam_appid 判断，因此已有游戏的 game_id 保持不变。
 UPSERT_GAME_SQL = """
 INSERT INTO steam.games (steam_appid, game_name, image_url, source)
 VALUES (%s, %s, %s, 'steam')
@@ -64,7 +62,7 @@ class SyncResult:
     updated_count: int = 0
     message: str | None = None
     sync_id: int | None = None
-    # Stable failure category for callers: 'privacy' | 'config' | 'other'.
+    # 向调用方提供稳定的失败分类：privacy、config 或 other。
     error_code: str | None = None
 
 
@@ -77,8 +75,7 @@ class EnrichResult:
     failed: int = 0
     remaining: int = 0
     rate_limited: bool = False
-    # Set when the batch stopped early because the database became
-    # unreachable; remaining is then -1 and the client must not continue.
+    # 数据库不可达导致批次提前停止时置位；remaining 为 -1，客户端不得继续。
     db_error: bool = False
     skipped_appids: list[int] | None = None
 
@@ -200,9 +197,7 @@ def sync_steam_library(steam_id64: str | None = None) -> SyncResult:
     try:
         sync_id = _record_running_log()
     except (psycopg2.Error, DatabaseConfigError) as exc:
-        # Database unreachable or not configured for this deployment: return
-        # a normal failed result so callers (e.g. the login callback) can show
-        # a friendly notice instead of a 500 error page.
+        # 数据库不可达或未配置时返回失败结果，让调用方显示提示而非 500 页面。
         message = f"database unavailable ({type(exc).__name__})"
         logger.error("steam sync: could not open sync log: %s", message)
         return SyncResult(status="failed", message=message, error_code="other")
@@ -223,8 +218,7 @@ def sync_steam_library(steam_id64: str | None = None) -> SyncResult:
     try:
         conn = get_connection()
         with conn, conn.cursor() as cur:
-            # An empty Steam response writes nothing; it is not evidence that
-            # locally stored games should be removed.
+            # Steam 响应为空时不写入数据，也不能据此删除本地游戏。
             created, updated = upsert_games(cur, fetched.games)
     except psycopg2.Error as exc:
         message = f"database write failed ({type(exc).__name__})"
@@ -299,13 +293,11 @@ def latest_sync_logs(limit: int = 10) -> list[dict[str, Any]]:
 
 # --- store metadata enrichment (v1.2) -------------------------------------
 
-# The store's appdetails endpoint is IP rate limited (~200 requests / 5 min),
-# so consecutive per-game requests must be spaced out.
+# 商店 appdetails 接口按 IP 限流（约每 5 分钟 200 次），请求之间须留出间隔。
 APP_DETAILS_PAUSE_SECONDS = 0.5
 
-# Candidate games: Steam-sourced, with an appid, no genre yet, not hidden.
-# The skip list uses IN(...) placeholders built per call rather than an
-# array parameter, so an empty skip set stays a plain, portable query.
+# 候选游戏来自 Steam、有 AppID、尚无题材且未隐藏。
+# 跳过列表按调用生成 IN 占位符；列表为空时仍使用普通兼容查询。
 _ENRICH_CANDIDATE_WHERE = """
 FROM steam.games g
 JOIN steam.library_entries e ON e.game_id = g.game_id
@@ -321,8 +313,7 @@ WHERE g.source = 'steam'
 def _skip_clause(skip_appids: set[int]) -> tuple[str, list[int]]:
     if not skip_appids:
         return "", []
-    # Only the number of placeholders is interpolated; app IDs remain bound
-    # parameters, including when the caller supplies a large skip set.
+    # 只拼接占位符数量，AppID 始终使用绑定参数，即使跳过列表很大也如此。
     placeholders = ", ".join(["%s"] * len(skip_appids))
     return f"  AND g.steam_appid NOT IN ({placeholders})\n", list(skip_appids)
 
@@ -353,8 +344,8 @@ def _candidate_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
 def _remaining_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
     return _build_remaining_sql(_ENRICH_CANDIDATE_WHERE, skip_appids)
 
-# openGauss has no ON CONFLICT; ON DUPLICATE KEY UPDATE resolves on the
-# unique steam_genre_id column and returns the existing genre_id.
+# openGauss 使用 ON DUPLICATE KEY UPDATE 按唯一的 steam_genre_id 处理冲突，
+# 并返回已有 genre_id。
 UPSERT_GENRE_SQL = """
 INSERT INTO steam.genres (steam_genre_id, name_zh, name_en)
 VALUES (%s, %s, %s)
@@ -366,8 +357,7 @@ ON DUPLICATE KEY UPDATE
 RETURNING genre_id
 """
 
-# Only fill a developer the user has not set, and only refresh the store
-# free flag (a store-owned column).
+# 仅补全用户尚未设置的开发商，并刷新由商店维护的免费标记。
 UPDATE_GAME_METADATA_SQL = """
 UPDATE steam.games
 SET developer = CASE WHEN developer IS NULL OR developer = '' THEN %s
@@ -496,8 +486,7 @@ def enrich_steam_metadata(
             _pause(pause_seconds)
             continue
 
-        # Every branch below follows a real request, so count it here and
-        # throttle once, regardless of how the game is handled.
+        # 以下分支都对应一次真实请求；无论处理结果如何均计数并限速一次。
         result.processed += 1
 
         if not details.available:
@@ -512,12 +501,10 @@ def enrich_steam_metadata(
             result.failed += 1
             result.skipped_appids.append(appid)
             result.db_error = True
-            # The database is likely unreachable; stop so the remaining
-            # candidates do not burn the store's rate-limit budget.
+            # 数据库可能不可达；停止处理，避免剩余候选继续消耗商店请求额度。
             break
 
-        # A game with no usable genres remains a candidate (NOT EXISTS
-        # game_genres); mark it skipped so this session does not hammer it.
+        # 没有可用题材的游戏仍符合候选条件；本轮将其标记为跳过，避免反复请求。
         if written == 0:
             result.skipped_appids.append(appid)
             _pause(pause_seconds)
@@ -532,8 +519,7 @@ def enrich_steam_metadata(
         try:
             result.remaining = _count_remaining(skipped_input | set(result.skipped_appids))
         except psycopg2.Error as exc:
-            # The database vanished after the batch; report the state the
-            # client must stop on rather than a bogus count.
+            # 批次结束后数据库不可达时报告应停止的状态，不返回虚假的剩余数量。
             logger.error("enrich: could not count remaining: %s", type(exc).__name__)
             result.remaining = -1
             result.db_error = True
@@ -542,8 +528,7 @@ def enrich_steam_metadata(
 
 # --- Steam achievement sync (v1.3) ----------------------------------------
 
-# Played Steam games that are visible and not already known to have 0
-# achievements; never-launched (play_minutes = 0) and manual games are skipped.
+# 候选为已游玩、可见且尚未确认无成就的 Steam 游戏；跳过未启动及手动游戏。
 _ACHIEVEMENT_CANDIDATE_WHERE = """
 FROM steam.games g
 JOIN steam.library_entries e ON e.game_id = g.game_id
@@ -565,8 +550,7 @@ WHERE game_id = %s
 
 
 def _achievement_candidate_sql(skip_appids: set[int]) -> tuple[str, list[int]]:
-    # Prefer never-synced games, then the oldest results, so repeated batches
-    # eventually refresh existing counts instead of always starting at game 1.
+    # 优先同步从未同步的游戏，其次处理最旧结果，使重复批次能更新已有计数。
     return _build_candidate_sql(
         _ACHIEVEMENT_CANDIDATE_WHERE,
         "ORDER BY e.achievements_synced_at ASC NULLS FIRST, g.game_id",
@@ -652,8 +636,7 @@ def sync_steam_achievements(
             logger.warning("achievements failed for %s: %s", appid, type(exc).__name__)
             result.processed += 1
             result.failed += 1
-            # Treat a per-game failure as done for this run to prevent the
-            # client from immediately selecting it again in the next batch.
+            # 本轮将单个游戏的失败视为已处理，避免客户端下一批立即再次选择它。
             result.done_appids.append(appid)
             result.failed_appids.append(appid)
             _pause(pause_seconds)

@@ -1,5 +1,5 @@
 // 加载总览指标并展示最近同步状态。
-/* Dashboard KPI tiles and recent Steam sync history timeline. */
+/* 总览指标卡片与最近的 Steam 同步记录。 */
 (function () {
   "use strict";
 
@@ -85,8 +85,8 @@
     return value === null || value === undefined ? "—" : value.toFixed(1) + "%";
   }
 
-  // The API sends ISO 8601 timestamps (with timezone offset, or naive UTC as
-  // fallback). Format in the browser's local timezone for the active locale.
+  // API 返回 ISO 8601 时间（带时区偏移，或以无时区 UTC 兜底）。
+  // 按浏览器本地时区和当前语言格式化。
   function formatTime(value) {
     if (!value) {
       return "";

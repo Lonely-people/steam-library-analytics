@@ -22,7 +22,7 @@ STEAM_PLAYER_ACHIEVEMENTS_URL = (
 )
 STEAM_APP_DETAILS_URL = "https://store.steampowered.com/api/appdetails"
 
-# Steam returns 403 for a private profile and also for a key without access.
+# Steam 对隐私资料或无权限的密钥均可能返回 403。
 PRIVATE_PROFILE_STATUS = 403
 
 
@@ -58,9 +58,7 @@ class SteamRateLimitError(SteamAPIError):
     """Raised when the store API answers HTTP 429; callers must stop the batch."""
 
 
-# Official Steam store genre ids mapped to the bilingual dictionary the
-# app stores. The store's ``genres`` list is authored by Valve, so Chinese
-# and English names are fixed here rather than requested per language.
+# 将 Steam 商店题材 ID 映射为应用使用的双语名称；商店题材由 Valve 定义。
 STEAM_GENRES: dict[int, tuple[str, str]] = {
     1: ("动作", "Action"),
     2: ("策略", "Strategy"),
@@ -206,10 +204,8 @@ def parse_owned_games(payload: Any) -> OwnedGamesResult:
         raise SteamResponseError("Steam response is missing the 'response' object")
 
     if not response:
-        # Steam answers HTTP 200 with {"response": {}} when the profile's
-        # game details are not public; surface it as an auth/privacy failure
-        # so the UI can tell the user to change the privacy setting, rather
-        # than a generic sync error.
+        # 游戏详情不公开时 Steam 返回 HTTP 200 和空 response；
+        # 将其识别为隐私或认证错误，以便界面提示用户检查隐私设置。
         raise SteamAuthError(
             "Steam returned no game data; the profile's game-details "
             "privacy is likely not public"
@@ -218,8 +214,7 @@ def parse_owned_games(payload: Any) -> OwnedGamesResult:
     if "game_count" not in response and "games" not in response:
         raise SteamResponseError("Steam response has neither 'games' nor 'game_count'")
 
-    # Steam may omit the list when a count is present; an empty result is
-    # handled by the sync service without deleting existing local games.
+    # Steam 可能返回数量但省略列表；同步服务处理空结果时不会删除本地游戏。
     raw_games = response.get("games", [])
     if not isinstance(raw_games, list):
         raise SteamResponseError("Steam 'games' field is not a list")
@@ -278,8 +273,7 @@ def fetch_owned_games(
     except requests.Timeout as exc:
         raise SteamNetworkError("Steam request timed out") from exc
     except requests.RequestException as exc:
-        # Only the exception class is surfaced; the URL (which carries the
-        # key as a query parameter) is intentionally not included.
+        # 仅暴露异常类别，不暴露查询参数中包含密钥的 URL。
         raise SteamNetworkError(f"Steam request failed ({type(exc).__name__})") from exc
 
     if response.status_code == PRIVATE_PROFILE_STATUS:
@@ -465,8 +459,7 @@ def parse_app_details(
         if names:
             developer = ", ".join(names)[:255]
 
-    # An absent or malformed store flag stays unknown; it is not evidence
-    # that the game is paid or that the user's acquisition was free.
+    # 商店免费标记缺失或格式错误时保持未知，不能推断游戏付费或用户免费获取。
     is_free = data.get("is_free")
     is_free_to_play = is_free if isinstance(is_free, bool) else None
 
@@ -537,8 +530,7 @@ def fetch_app_details(
     try:
         english_payload = _fetch_app_details_json(appid, "english", effective_timeout)
     except SteamRateLimitError:
-        # Unlike a missing translation, rate limiting must stop the caller's
-        # batch so it does not immediately send more requests.
+        # 与翻译缺失不同，遇到限流时必须停止批次，避免立即继续发送请求。
         raise
     except SteamAPIError:
         return details
@@ -601,8 +593,7 @@ def parse_player_achievements(appid: int, payload: Any) -> PlayerAchievements:
             f"Steam achievements request failed for app {appid}: {error_text or 'unknown error'}"
         )
 
-    # A successful response without a list represents no achievements;
-    # a failed response is classified above before reaching this fallback.
+    # 成功响应缺少列表表示没有成就；失败响应已在上方分类处理。
     raw_achievements = playerstats.get("achievements")
     if raw_achievements is None:
         return PlayerAchievements(
@@ -672,7 +663,7 @@ def fetch_player_achievements(
             "Steam denied access; check the profile's game-details privacy"
         )
 
-    # Steam answers HTTP 400 with JSON playerstats when an app has no stats.
+    # 应用没有统计数据时，Steam 返回 HTTP 400 和 JSON playerstats。
     if response.status_code == 400:
         try:
             payload = response.json()

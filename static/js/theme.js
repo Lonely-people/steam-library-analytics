@@ -1,6 +1,5 @@
 // 在页面绘制前恢复主题，并同步主题切换控件。
-/* Theme controller: applies light/dark Bootstrap theme before first paint
- * and persists the user's preference in localStorage. */
+/* 主题控制器：首次绘制前应用浅色或深色主题，并保存用户偏好。 */
 (function () {
   "use strict";
 
@@ -59,7 +58,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch (e) {
-      /* storage unavailable: theme lasts for the current page only */
+      /* 存储不可用时，主题选择仅在当前页面有效。 */
     }
     applyThemeAttr(next);
     syncToggle(next);
@@ -71,7 +70,7 @@
     return setTheme(getTheme() === "dark" ? "light" : "dark");
   }
 
-  // Run immediately in <head> so the page never flashes the wrong palette.
+  // 在 <head> 中立即执行，避免页面短暂显示错误主题。
   applyThemeAttr(getTheme());
 
   document.addEventListener("DOMContentLoaded", function () {

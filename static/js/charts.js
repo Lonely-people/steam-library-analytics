@@ -1,6 +1,5 @@
 // 加载统计数据并按当前语言和主题渲染图表。
-/* Analytics charts. All numbers come from the stats API; only formatting,
- * theme palettes and labels live here, so the display language never alters data. */
+/* 统计图表的数值来自 API；此处只负责格式、主题配色和标签。 */
 (function () {
   "use strict";
 
@@ -174,7 +173,7 @@
       chart.setOption(emptyOption(), true);
       return;
     }
-    // Horizontal bar: reverse so the top item appears at the top.
+    // 横向条形图反转数据，使排名第一的项目显示在顶部。
     var rows = items.slice().reverse();
     chart.setOption({
       tooltip: Object.assign({

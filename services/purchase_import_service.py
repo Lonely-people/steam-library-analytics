@@ -55,7 +55,7 @@ class PurchaseImportFormatError(PurchaseImportValidationError):
     """Raised when the uploaded content cannot be parsed as any source."""
 
 
-# --- money and dates --------------------------------------------------------
+# --- 金额与日期 ------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -66,9 +66,8 @@ class Money:
     raw_text: str
 
 
-# Money symbols, longest first: a compound symbol must be tested before the
-# bare one it contains ("US$"/"ARS$" before "S$", "CA$" before "A$", "JP¥"
-# before "¥"). Matched as plain substrings against the upper-cased text.
+# 货币符号按长度优先匹配，先检查复合符号，再检查其中包含的简单符号；
+# 匹配前将文本转为大写，并按普通子串比较。
 _SYMBOL_MARKERS: tuple[tuple[str, str], ...] = (
     ("CDN$", "CAD"),
     ("ARS$", "ARS"),
@@ -100,9 +99,7 @@ _SYMBOL_MARKERS: tuple[tuple[str, str], ...] = (
     ("ZŁ", "PLN"),  # zł, upper-cased for the comparison
 )
 
-# ISO codes that appear as standalone words in an amount cell. A code that
-# is not listed here is still a currency marker, just one the importer
-# cannot interpret, so it must never fall back to CNY.
+# 金额单元格中的独立 ISO 代码表示货币；未列出的代码也不能回退为人民币。
 _CURRENCY_CODE_ALIASES = {
     "RMB": "CNY",
     "CNY": "CNY",
@@ -135,8 +132,7 @@ _CURRENCY_CODE_ALIASES = {
 _CURRENCY_CODE_RE = re.compile(r"\b[A-Z]{3}\b")
 # "Rp" (Indonesian rupiah) is written as a two-letter prefix.
 _IDR_RUPIAH_RE = re.compile(r"\bRP\b")
-# Every currency symbol the importer knows, plus the ones it does not. When
-# no known marker matched, any symbol here means the currency is unknown.
+# 包含已识别和未识别的货币符号；没有匹配已知标记时，命中这些符号表示币种未知。
 _MONEY_SYMBOL_RE = re.compile(r"[¥￥$€£₽₩฿₹₺₴₦₫₱₡¢₭₮₲₵₸₼₾₿¤]")
 
 _AMOUNT_RE = re.compile(r"-?\d+(?:[.,]\d+)*")
@@ -198,8 +194,7 @@ def parse_money(text: str) -> Money:
     raw_number = raw_number.lstrip("-")
 
     if "," in raw_number and "." in raw_number:
-        # Both separators present: whichever is rightmost is the decimal
-        # separator ("1,234.00" vs "1.234,50").
+        # 同时存在两种分隔符时，最右侧为小数分隔符。
         if raw_number.rfind(",") > raw_number.rfind("."):
             raw_number = raw_number.replace(".", "").replace(",", ".")
         else:
@@ -209,7 +204,7 @@ def parse_money(text: str) -> Money:
         if len(parts) > 1 and all(len(part) == 3 for part in parts[1:]):
             raw_number = "".join(parts)
         else:
-            # Decimal comma (common outside the US/CN): 9,99 -> 9.99.
+            # 逗号作为小数分隔符，例如 9,99 转为 9.99。
             raw_number = raw_number.replace(",", ".")
 
     try:
@@ -297,9 +292,7 @@ class ParsedItem:
     purchase_type: str = "base"
     status: str = "paid"
     notes: str | None = None
-    # Imported rows are treated as complete unless the file says otherwise.
-    # This is only a pre-checked default: the preview still lets the user
-    # clear it per row before committing.
+    # 导入行默认标记记录完整，除非文件另有指定；提交前仍可在预检中逐行取消。
     mark_records_complete: bool = True
     is_bundle_hint: bool = False
     order_index: int = 0
@@ -351,14 +344,11 @@ class _SteamHistoryHTMLParser(HTMLParser):
         self._chunks: list[str] = []
         self._link_chunks: list[str] | None = None
         self._links: list[str] = []
-        # The live Steam page lists one product per <div> in wht_items and
-        # does not wrap them in links, so div text is collected as well.
+        # Steam 页面在 wht_items 中用 div 列出商品而非链接，因此也收集 div 文本。
         self._block_names: list[str] = []
         self._block_chunks: list[str] | None = None
-        # One entry per open <div> inside wht_items: True means that div is a
-        # payment/refund label whose text must not be read as a product name.
-        # A block only ends when the div stack empties, so a nested <div>
-        # cannot reset it early.
+        # wht_items 中每个未闭合的 div 对应一个栈项；True 表示付款或退款标签，
+        # 其文本不能作为商品名称。只有 div 栈为空时才结束块，避免嵌套标签提前重置。
         self._div_stack: list[bool] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -387,16 +377,15 @@ class _SteamHistoryHTMLParser(HTMLParser):
             self._link_chunks = []
         elif self._row is not None and tag == "div" and self._cell == "items":
             if self._div_stack:
-                # A div nested inside the current block: keep its text in the
-                # open block; only the outermost div decides skip vs product.
+                # 嵌套 div 的文本归入当前块；仅最外层 div 决定跳过还是识别为商品。
                 self._div_stack.append(self._div_stack[-1])
                 return
             if "wth_item_refunded" in classes:
-                # "退款" next to a title is a state label, not a product name.
+                # 标题旁的“退款”是状态标签，不是商品名称。
                 skip = True
                 self._block_chunks = None
             elif "wth_payment" in classes:
-                # Payment breakdown (e.g. "惊世奇珍") is not a product.
+                # 付款明细（如“惊世奇珍”）不是商品。
                 skip = True
                 self._block_chunks = None
             else:
@@ -424,7 +413,7 @@ class _SteamHistoryHTMLParser(HTMLParser):
         elif tag == "div" and self._cell == "items" and self._div_stack:
             skip = self._div_stack.pop()
             if self._div_stack:
-                # Still inside a nested div; the block is not finished.
+                # 仍处于嵌套 div 内，当前块尚未结束。
                 return
             if not skip and self._block_chunks is not None:
                 name = _join_text(self._block_chunks)
@@ -459,7 +448,7 @@ _WALLET_MARKERS = (
 )
 _MARKET_MARKERS = ("steam community market", "community market", "社区市场")
 _GIFT_RE = re.compile(r"gift|礼物|赠礼", re.IGNORECASE)
-# Text inside wht_items that labels a state rather than naming a product.
+# wht_items 中用于表示状态而非商品名称的文本。
 _NON_PRODUCT_RE = re.compile(
     r"^\s*(退款|已退款|refund(ed)?|已购买\s*[¥￥$]|wallet|钱包)", re.IGNORECASE
 )
@@ -537,14 +526,13 @@ def _transaction_items(
     names: list[str] = []
     for name in item_names:
         cleaned = name.strip()
-        # Repeat blocks in one row are the same product, not two purchases.
+        # 同一行重复出现的块表示同一商品，不是两次购买。
         if cleaned and cleaned not in names and not _NON_PRODUCT_RE.search(cleaned):
             names.append(cleaned)
     if not names and items_text.strip():
         names = [items_text.strip()]
 
-    # Full product list is captured before a base+DLC pair collapses into a
-    # single bundled record, so the order description can still list both.
+    # 在基础游戏与 DLC 合并为一条组合记录前保存完整商品列表，供订单描述使用。
     full_order_title = " / ".join(names)
     product_count = len(names)
 
@@ -567,9 +555,7 @@ def _transaction_items(
         if money.currency == "CNY":
             total_amount = _quantise(money.amount)
         elif money.currency == "UNKNOWN":
-            # The amount is readable but its currency is not; booking it as
-            # CNY would silently corrupt the stored cost, so leave it for the
-            # user to convert from the original text.
+            # 金额可识别但币种未知时不能按人民币入账，应由用户根据原文换算。
             requires_conversion = True
             unknown_currency = True
         else:
@@ -583,7 +569,7 @@ def _transaction_items(
 
     if len(names) > 1 and _is_bundle(names):
         purchase_type = "bundle"
-        # The base game owns the record even when the DLC is listed first.
+        # 即使 DLC 排在前面，记录仍关联基础游戏。
         names = [name for name in names if not _DLC_RE.search(name)]
     else:
         purchase_type = "base"
@@ -743,13 +729,11 @@ def parse_pasted_text(content: str) -> ParseResult:
                 f"line {row_index}: expected at least 4 tab-separated columns"
             )
         if not has_header:
-            # The visible Steam table order: Date, Items, Type, Total. The
-            # live page adds a base-price cell before the total, so the total
-            # is the last column whatever the row width is.
+            # Steam 表格包含日期、商品、类型和总额；实际页面可能在总额前增加原价列，
+            # 因此无论行宽如何，最后一列都是总额。
             date_col, items_col, type_col, total_col = 0, 1, 2, len(columns) - 1
         items_cell = _cell(columns, items_col)
-        # Multiple products in one order sit on separate lines inside the
-        # items cell; each is a distinct product, not one long title.
+        # 同一订单的多个商品位于单元格的不同文本行，应分别识别而非拼成一个标题。
         item_names = [part.strip() for part in items_cell.split("\n") if part.strip()]
         items_text = " / ".join(item_names)
         parsed, reason = _transaction_items(
@@ -948,8 +932,7 @@ def _template_item(
     status = (status_text.strip() or "paid").lower()
     if status not in PURCHASE_STATUSES:
         raise PurchaseImportFormatError(f"row {row_index}: status must be paid or refunded")
-    # An omitted CSV/JSON column or blank cell means "complete"; an explicit
-    # false still wins, so a file can opt specific rows out.
+    # CSV 或 JSON 缺列、单元格为空时默认为完整；明确的 false 仍可排除指定行。
     mark_complete = _parse_bool(
         complete_text, row_index, "mark_records_complete", default=True
     )
@@ -1101,7 +1084,7 @@ def parse_json(content: str) -> ParseResult:
     return ParseResult("json", items, skipped, row_count=len(rows))
 
 
-# --- format detection and dispatch -----------------------------------------
+# --- 格式识别与分派 --------------------------------------------------------
 
 
 # 根据内容识别导入格式，避免依赖文件扩展名。
@@ -1183,7 +1166,7 @@ def json_template() -> str:
     return json.dumps(sample, ensure_ascii=False, indent=2) + "\n"
 
 
-# --- game matching and duplicate detection ---------------------------------
+# --- 游戏匹配与重复检测 ----------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -1212,8 +1195,7 @@ def _fingerprint(
     purchase_type: str,
     status: str,
 ) -> tuple[int, str | None, str, str, str]:
-    # Notes are deliberately excluded: they describe a purchase but do not
-    # distinguish it for the preview's possible-duplicate warning.
+    # 备注仅描述购买记录，不用于预检时的可能重复判断。
     if isinstance(purchase_date, (dt.date, dt.datetime)):
         date_text = _row_date(purchase_date).isoformat() if _row_date(purchase_date) else None
     elif isinstance(purchase_date, str):
@@ -1239,8 +1221,7 @@ class _GameIndex:
             self._by_name.setdefault(normalize_name(game.game_name), []).append(game)
 
     def match(self, item: ParsedItem) -> tuple[int | None, str | None, str, list[int]]:
-        # Prefer an exact AppID match; if none exists, try normalized names
-        # and require a single candidate before selecting a game.
+        # 优先精确匹配 AppID；否则按规范化名称匹配，且只有唯一候选时才自动选择。
         if item.steam_appid is not None:
             hits = self._by_appid.get(item.steam_appid, [])
             if len(hits) == 1:
@@ -1408,8 +1389,7 @@ def build_preview(
             and not item.requires_cny_conversion
             and not is_duplicate
         )
-        # Only rows selected by default can make a later row a batch duplicate;
-        # rows requiring user input must not suppress an otherwise ready row.
+        # 只有默认选中的行会使后续行被标记为批内重复；需要用户输入的行不会阻止有效行。
         if ready and fingerprint is not None:
             seen_in_batch.add(fingerprint)
 
@@ -1524,7 +1504,7 @@ def commit_import(items: Any) -> dict[str, int]:
     The importer deliberately does not de-duplicate here: the preview marks
     suspicious rows and the user can still confirm a genuine second copy.
     """
-    # Reject malformed selections before opening the write transaction.
+    # 开启写事务前先拒绝格式错误的选择。
     rows = _validate_commit_items(items)
 
     conn = get_connection()
@@ -1580,8 +1560,7 @@ def commit_import(items: Any) -> dict[str, int]:
                 elif inferred == "gift":
                     gift_library_ids.add(library_id)
 
-            # A paid base/bundle row in the same batch takes precedence over a
-            # zero-amount gift row for the same library entry.
+            # 同一游戏库记录同时有付费基础游戏或组合包和零金额礼物时，优先推导为付费。
             gift_library_ids -= paid_library_ids
             updated_paid = purchase_service.promote_unknown_acquisition(
                 cur, sorted(paid_library_ids), "paid"

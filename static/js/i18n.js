@@ -1,9 +1,9 @@
 // 维护中英文字典、语言选择及页面翻译。
 /*
- * Bilingual dictionary (zh-CN default, en fallback chain: en -> zh-CN -> key).
+ * 双语字典：默认 zh-CN；英文缺失时依次回退到中文和键名。
  *
- * Every user-visible string added to a template or script must have both
- * languages here. The chosen language is persisted in localStorage.
+ * 模板或脚本新增的用户可见文本须在此提供两种语言。
+ * 用户选择的语言保存在 localStorage。
  */
 (function () {
   "use strict";
@@ -726,7 +726,7 @@
     try {
       localStorage.setItem(STORAGE_KEY, lang);
     } catch (e) {
-      /* storage unavailable: language only lives for this page */
+      /* 存储不可用时，语言选择仅在当前页面有效。 */
     }
     document.documentElement.lang = lang;
     apply();

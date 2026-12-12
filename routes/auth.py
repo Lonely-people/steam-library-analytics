@@ -64,8 +64,7 @@ def steam_callback():
     # 在未重新发起登录时再次被接受。
     expected_return_to = session.pop(_SESSION_RETURN_TO, "")
     expected_nonce = session.pop(_SESSION_NONCE, "")
-    # The callback target is the same-origin relative path baked into
-    # return_to at login time (re-validated here to be safe).
+    # 回调目标是登录时写入 return_to 的同源相对路径；此处再次校验。
     target = _safe_next(request.args.get("next")) or "/library"
 
     def failure(key: str) -> Response:
@@ -103,7 +102,7 @@ def steam_callback():
         "profile_url": summary.profile_url,
     }
 
-    # A failed sync keeps the user logged in but tells them what happened.
+    # 同步失败时保留登录状态，并向用户提示原因。
     result = sync_service.sync_steam_library(steam_id64=steam_id64)
     if result.status == "success":
         session[_SESSION_NOTICE] = {
