@@ -37,6 +37,7 @@ def _money(value: Any) -> str:
 
 
 def _rate(numerator: int, denominator: int) -> float | None:
+    # An empty library has no meaningful percentage, rather than a 0% rate.
     if denominator <= 0:
         return None
     return round(numerator * 100.0 / denominator, 2)
@@ -140,6 +141,8 @@ def genre_breakdown() -> list[dict[str, Any]]:
         bucket["minutes"] += float(minutes) / divisor
 
     items = sorted(totals.values(), key=lambda b: b["minutes"], reverse=True)
+    # Round after accumulating each bucket so per-game rounding does not
+    # compound when many games share the same genre.
     for item in items:
         item["minutes"] = round(item["minutes"], 2)
     return items
@@ -174,6 +177,8 @@ def cost_ranking(*, order: str = "expensive") -> dict[str, list[dict[str, Any]]]
     for game_id, name, minutes, net_paid in rows:
         net = Decimal(net_paid or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         minutes = int(minutes)
+        # Zero net spend belongs in its own list even when it has no playtime;
+        # the idle-spend list represents money paid for unplayed games.
         if net <= 0:
             zero_cost.append({
                 "game_id": game_id,
@@ -219,6 +224,8 @@ def yearly_spend() -> list[dict[str, Any]]:
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
+            # This view reports dated purchase rows even for incomplete
+            # histories; the overview's known_spend has a stricter scope.
             cur.execute(f"""
                 SELECT EXTRACT(YEAR FROM p.purchase_date)::int AS year,
                        SUM(p.paid_amount) AS paid,
