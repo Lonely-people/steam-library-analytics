@@ -150,6 +150,8 @@ def _row_to_record(row, genres=()) -> GameRecord:
     )
 
 
+# Store status is only a candidate hint: preserve explicit acquisition
+# choices and exclude games with purchase history from the suggested fill.
 _STORE_FREE_COND = (
     "g.is_free_to_play = TRUE "
     "AND COALESCE(e.acquisition_type, 'unknown') = 'unknown' "
@@ -203,6 +205,7 @@ def list_games(
     if genre_id is not None:
         if genre_id < 0:
             raise GameValidationError("invalid genre_id filter")
+        # Zero is the UI's synthetic uncategorised bucket, not a genre row.
         if genre_id == 0:
             conditions.append(
                 "NOT EXISTS (SELECT 1 FROM steam.game_genres gg WHERE gg.game_id = g.game_id)"
@@ -217,6 +220,8 @@ def list_games(
         conditions.append(_STORE_FREE_COND)
 
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    # SQL ordering cannot use a value placeholder; interpolate only a clause
+    # selected from the validated allowlist above.
     order_by = SORT_OPTIONS[sort]
 
     conn = get_connection()
@@ -399,6 +404,7 @@ def _apply_entry_updates(
     placeholders = ", ".join(["%s"] * len(ids))
     set_clauses: list[str] = []
     set_params: list[Any] = []
+    # None means leave a field untouched; False is an explicit update.
     if acquisition_type is not None:
         set_clauses.append("acquisition_type = %s")
         set_params.append(acquisition_type)
@@ -452,6 +458,8 @@ def bulk_update_games(
                 tuple(ids),
             )
             found = {row[0] for row in cur.fetchall()}
+            # Reject the whole selection if any game is missing, before
+            # creating entries or applying updates to the remaining games.
             if len(found) != len(ids):
                 raise GameNotFoundError("game not found")
             _apply_entry_updates(
