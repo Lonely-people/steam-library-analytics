@@ -84,6 +84,8 @@ class CostSummary:
         if not self.records_complete:
             return "unknown"
         if self.record_count == 0:
+            # A complete but empty history proves zero cost only when the
+            # acquisition type itself establishes a free or gifted game.
             return "free" if self.acquisition_type in (
                 "free_to_play", "free_claimed", "gift") else "none"
         return "paid" if self.net_paid > 0 else "free"
@@ -137,6 +139,7 @@ def _parse_date(value: Any) -> dt.date | None:
 def _parse_amount(value: Any) -> Decimal:
     if value is None or value == "":
         raise PurchaseValidationError("paid_amount is required")
+    # bool is an int subclass in Python, but JSON true/false are not prices.
     if isinstance(value, bool):
         raise PurchaseValidationError("paid_amount must be a number")
     try:
@@ -237,6 +240,8 @@ def infer_acquisition_from_purchase(
         return None
     if paid_amount > 0:
         return "paid"
+    # Gift inference is opt-in for callers that have a suitable import note;
+    # a zero amount on its own cannot establish how the game was acquired.
     if allow_gift_note and paid_amount == 0 and notes and _GIFT_NOTE_RE.search(notes):
         return "gift"
     return None
@@ -356,6 +361,8 @@ def cost_summary(game_id: int) -> CostSummary:
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
+            # Keep entries with no purchases in the result; their completeness
+            # and acquisition fields still determine how cost is displayed.
             cur.execute(
                 "SELECT e.library_id, g.game_name, e.purchase_records_complete, "
                 "COALESCE(e.play_minutes, 0), e.acquisition_type, "
