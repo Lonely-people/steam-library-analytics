@@ -157,6 +157,8 @@ def _import_content() -> tuple[str | None, str, str | None]:
 
     uploaded = request.files.get("file")
     if uploaded is not None and uploaded.filename:
+        # 多读取一个字节，让 decode_content 能识别超限上传，
+        # 同时避免将整个文件读入内存。
         raw = uploaded.stream.read(purchase_import_service.MAX_CONTENT_BYTES + 1)
         try:
             return purchase_import_service.decode_content(raw), source_hint, None

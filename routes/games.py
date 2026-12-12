@@ -220,6 +220,7 @@ def _session_steam_id() -> str | None:
 def trigger_sync():
     from services import sync_service
 
+    # 已登录身份优先于配置中的备用 Steam ID。
     steam_id64 = _session_steam_id() or steam_api.configured_steam_id()
     if not steam_id64:
         return _error("Steam login or STEAM_ID64 is required", 400)
@@ -250,6 +251,8 @@ def _parse_batch_params() -> tuple[int, set[int]] | tuple[None, Any]:
         raw_skip = []
     if not isinstance(raw_skip, list):
         return None, _error("skip_appids must be a list", 400)
+    # 客户端在批次请求间携带已完成或失败的 AppID，
+    # 使本轮处理能够跳过暂时无法更新的游戏。
     skip_appids: set[int] = set()
     for value in raw_skip:
         appid = _as_appid(value)

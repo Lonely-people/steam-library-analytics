@@ -21,8 +21,7 @@ def create_app() -> Flask:
 
     @app.errorhandler(DatabaseConfigError)
     def _handle_database_config_error(_exc: DatabaseConfigError):
-        # The message is deliberately static: the exception text names the
-        # variable but the response never echoes configured values.
+        # 使用固定消息；异常虽会指出变量名，但响应不回显配置值。
         return jsonify(
             {"error": DB_NOT_CONFIGURED_MESSAGE, "error_code": "db_not_configured"}
         ), 503
@@ -45,7 +44,7 @@ def create_app() -> Flask:
 
     @app.context_processor
     def inject_steam_user():
-        # Only public profile fields reach templates; never the API key.
+        # 只向模板传递公开资料字段，绝不传递 API 密钥。
         from flask import session
 
         user = session.get("steam_user")
@@ -68,7 +67,7 @@ def create_app() -> Flask:
 app = create_app()
 
 if __name__ == "__main__":
-    # Bind to loopback only; this app is for local use.
+    # 本应用供本地使用，仅绑定回环地址。
     app.run(
         host=Config.FLASK_HOST,
         port=Config.FLASK_PORT,

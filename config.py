@@ -7,9 +7,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# A configured-but-placeholder key would make every session forgeable, so it
-# is treated exactly like an empty value: fall back to a per-process random
-# key (login state then ends on restart, which is acceptable for local use).
+# 占位密钥会使所有会话容易被伪造，因此与空值一样使用进程级随机密钥。
+# 重启后登录状态会失效，这对本地使用是可以接受的。
 _PLACEHOLDER_SECRET = "REPLACE_ME"
 
 
@@ -43,9 +42,8 @@ class Config:
 
     DB_HOST = os.environ.get("DB_HOST", "127.0.0.1")
     DB_PORT = _get_int("DB_PORT", 15432)
-    # No default database or role: a silent fallback would point a fresh
-    # clone at the developer's populated database. validate_config() in
-    # database/db.py refuses to connect until these are set explicitly.
+    # 不提供默认数据库或角色，避免新克隆的项目误连开发者的数据库。
+    # database/db.py 的 validate_config() 要求显式设置后才允许连接。
     DB_NAME = os.environ.get("DB_NAME", "")
     DB_USER = os.environ.get("DB_USER", "")
     DB_PASSWORD = os.environ.get("DB_PASSWORD", "")
@@ -55,9 +53,9 @@ class Config:
     STEAM_ID64 = os.environ.get("STEAM_ID64", "")
     STEAM_HTTP_TIMEOUT = _get_int("STEAM_HTTP_TIMEOUT", 20)
 
-    # A value for tests/typing; the live app uses resolve_secret_key() at
-    # creation time so environment changes before create_app are honoured.
+    # 此值供测试和类型标注使用；实际应用创建时调用 resolve_secret_key()，
+    # 以便读取 create_app 之前对环境变量的修改。
     FLASK_SECRET_KEY = resolve_secret_key()
-    # Empty means "derive the OpenID return_to from the incoming request".
+    # 空值表示从传入请求推导 OpenID 的 return_to。
     APP_BASE_URL = (os.environ.get("APP_BASE_URL") or "").strip()
     STEAM_OPENID_URL = "https://steamcommunity.com/openid/login"

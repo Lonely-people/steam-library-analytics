@@ -48,6 +48,7 @@
 
     var matches = games.filter(function (game) {
       if (!query) return true;
+      // 即使搜索条件不匹配，也保留当前选中的游戏。
       if (keepValue && String(game.game_id) === String(keepValue)) return true;
       return game.game_name.toLowerCase().indexOf(query) !== -1;
     });
@@ -467,6 +468,7 @@
   function collectSource() {
     var fileInput = qs("import-file");
     var hint = qs("import-hint").value || "auto";
+    // 选择文件时优先使用文件，而非粘贴的文本。
     if (fileInput.files && fileInput.files.length) {
       var form = new FormData();
       form.append("file", fileInput.files[0]);
@@ -588,6 +590,7 @@
     (state.preview.existing_fingerprints || []).forEach(function (row) {
       existing[row.join("|")] = true;
     });
+    // 数据库中已有的记录和本批次后续重复项都需要审查。
     var seen = {};
     state.rows.forEach(function (row) {
       row.duplicate = false;

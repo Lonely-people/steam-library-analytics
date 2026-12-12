@@ -406,6 +406,8 @@
   }
 
   function redrawAll() {
+    // 显示设置改变时重新渲染缓存的 API 结果，
+    // 无需在浏览器重新计算统计或再次请求。
     if (cache.genres) renderGenres(cache.genres);
     if (cache.costs) {
       renderCost(cache.costs);

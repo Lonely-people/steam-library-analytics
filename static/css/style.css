@@ -1,4 +1,4 @@
-/* Design tokens & shared styling for Light and Steam Dark themes. */
+/* 浅色和 Steam 深色主题的设计变量与共用样式。 */
 :root,
 [data-bs-theme="light"] {
     --app-bg: #f3f6fa;
@@ -64,7 +64,7 @@ body {
     font-variant-numeric: tabular-nums;
 }
 
-/* Navbar */
+/* 导航栏 */
 .app-navbar {
     background: linear-gradient(180deg, var(--app-nav-bg) 0%, var(--app-nav-bg-bottom) 100%);
     border-bottom: 1px solid var(--app-nav-border);
@@ -146,7 +146,7 @@ body {
     display: block;
 }
 
-/* Account & Toolbar Buttons */
+/* 账户与工具栏按钮 */
 .steam-account-pill {
     display: inline-flex;
     align-items: center;
@@ -193,7 +193,7 @@ body {
     color: #ffffff;
 }
 
-/* Compact Shared-Library Strip */
+/* 紧凑型共享游戏库提示栏 */
 .shared-library-banner {
     display: flex;
     align-items: flex-start;
@@ -214,7 +214,7 @@ body {
     color: var(--app-accent);
 }
 
-/* Cards & Tables */
+/* 卡片与表格 */
 .card {
     background-color: var(--app-surface);
     border: 1px solid var(--app-border);
@@ -360,7 +360,7 @@ body {
     border-color: rgba(52, 211, 153, 0.35);
 }
 
-/* Dark Theme Bootstrap Surface Refinements */
+/* 深色主题下的 Bootstrap 表面样式调整 */
 [data-bs-theme="dark"] .table {
     --bs-table-bg: transparent;
     --bs-table-color: #dbe6f0;
@@ -408,7 +408,7 @@ body {
     --bs-btn-hover-color: #ffffff;
 }
 
-/* Modals, Alerts & Toasts */
+/* 模态框、警告与提示消息 */
 .modal-backdrop {
     z-index: 1050;
 }
@@ -430,7 +430,7 @@ body {
     box-shadow: var(--app-shadow-md);
 }
 
-/* Footer */
+/* 页脚 */
 .app-footer {
     border-top: 1px solid var(--app-border);
     background-color: var(--app-surface);
@@ -438,7 +438,7 @@ body {
     font-size: 0.78rem;
 }
 
-/* Guest Hero Banner */
+/* 访客欢迎横幅 */
 .guest-hero-banner {
     background: linear-gradient(135deg, rgba(26, 115, 232, 0.08) 0%, rgba(102, 192, 244, 0.14) 100%);
     border: 1px solid var(--app-notice-border);
@@ -451,7 +451,7 @@ body {
     background: linear-gradient(135deg, rgba(26, 115, 232, 0.14) 0%, rgba(102, 192, 244, 0.08) 100%);
 }
 
-/* Game Thumbnails & Badges */
+/* 游戏缩略图与徽标 */
 .game-thumb-wrap {
     width: 38px;
     height: 38px;
@@ -574,7 +574,7 @@ body {
     transition: opacity 0.15s ease;
 }
 
-/* Dashboard KPI & Timeline */
+/* 总览指标与时间线 */
 .kpi-card {
     position: relative;
     overflow: hidden;
@@ -647,7 +647,7 @@ body {
     transform: translateY(-1px);
 }
 
-/* Purchases & Import Wizard */
+/* 购买记录与导入向导 */
 .cost-summary-strip {
     background-color: var(--app-surface-subtle);
     border: 1px solid var(--app-border);
@@ -712,7 +712,7 @@ body {
     box-shadow: inset 0 0 0 1px currentColor;
 }
 
-/* Analytics */
+/* 统计分析 */
 .chart-box {
     min-height: 320px;
     width: 100%;

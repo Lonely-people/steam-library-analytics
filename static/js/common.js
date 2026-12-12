@@ -310,6 +310,7 @@
 
   function request(url, options) {
     return fetch(url, options).then(function (response) {
+      // 部分错误没有 JSON 响应体，此时保留 HTTP 状态码。
       return response.json().catch(function () {
         return {};
       }).then(function (body) {
@@ -345,6 +346,7 @@
     okBtn.className = "btn " + (options.danger === false ? "btn-primary" : "btn-danger");
 
     return new Promise(function (resolve) {
+      // 确认也会关闭模态框，两个事件只能结束一次 Promise。
       var settled = false;
       var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
 

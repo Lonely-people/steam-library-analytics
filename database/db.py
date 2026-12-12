@@ -14,12 +14,11 @@ import psycopg2
 
 from config import Config
 
-# Keep the handshake short so a missing SSH tunnel fails fast instead of
-# hanging the Flask request or the verification script.
+# 缩短连接超时，使 SSH 隧道缺失时尽快失败，避免请求或验证脚本长时间挂起。
 CONNECT_TIMEOUT_SECONDS = 10
 
-# Values copied verbatim from .env.example must never reach a real connection:
-# DB_NAME/DB_USER from there would point at the developer's shared database.
+# 不得使用从 .env.example 原样复制的值连接真实数据库：
+# 其中的 DB_NAME/DB_USER 会指向开发者的共享数据库。
 _PLACEHOLDER_MARKERS = ("replace_me", "change_me")
 
 
@@ -63,8 +62,7 @@ def validate_config() -> None:
             "your own database role (see README section 2)."
         )
     if Config.DB_PASSWORD.strip().lower() == "replace_me":
-        # Exact match only: a real password may legitimately contain these
-        # words, so substring matching here would reject valid credentials.
+        # 只做精确匹配：真实密码可能包含这些词，子串匹配会误拒有效凭据。
         raise DatabaseConfigError(
             "DB_PASSWORD still contains the .env.example placeholder. Set the "
             "password given to you, or leave it empty for trust authentication."

@@ -1,17 +1,16 @@
-"""Steam OpenID 2.0 login: URL construction and callback verification.
+"""构造 Steam OpenID 2.0 登录地址并验证回调。
 
-Only the official OpenID 2.0 endpoint is used. The application never sees
-the user's Steam password or cookies; it receives a signed assertion whose
-authenticity is confirmed by Steam's ``check_authentication`` call.
+只使用官方 OpenID 2.0 端点。应用不会接触用户的 Steam 密码或 Cookie；
+收到签名断言后通过 Steam 的 ``check_authentication`` 接口验证真实性。
 
-Security rules enforced here:
+安全规则：
 
-* ``openid.mode`` must be ``id_res`` and the returned ``return_to`` must be
-  exactly the URL we sent, which embeds a per-login nonce.
-* ``openid.claimed_id`` must be exactly
-  ``https://steamcommunity.com/openid/id/<17-digit steamid64>``.
-* The signature is verified by posting the assertion back to Steam and
-  requiring a ``is_valid:true`` line in a ``text/plain`` reply.
+* ``openid.mode`` 必须为 ``id_res``，返回的 ``return_to`` 必须与发送的
+  地址完全一致，地址中包含每次登录专用的随机值。
+* ``openid.claimed_id`` 必须严格符合
+  ``https://steamcommunity.com/openid/id/<17-digit steamid64>``。
+* 将断言发回 Steam 验证签名，并要求 ``text/plain`` 响应含有
+  ``is_valid:true`` 行。
 """
 
 from __future__ import annotations
@@ -27,12 +26,12 @@ OPENID_NAMESPACE = "http://specs.openid.net/auth/2.0"
 OPENID_IDENTIFIER_SELECT = "http://specs.openid.net/auth/2.0/identifier_select"
 STEAM_OPENID_CLAIMED_PREFIX = "https://steamcommunity.com/openid/id/"
 
-# A Steam account's SteamID64 is exactly 17 decimal digits.
+# Steam 账户的 SteamID64 恰好是 17 位十进制数字。
 _STEAM_ID64_RE = re.compile(r"^\d{17}$")
 
 
 class SteamOpenIDError(Exception):
-    """Raised when the OpenID round trip cannot be trusted."""
+    """OpenID 请求与回调无法信任时抛出。"""
 
     def __init__(self, message: str) -> None:
         super().__init__(message)
@@ -40,7 +39,7 @@ class SteamOpenIDError(Exception):
 
 
 def build_login_url(return_to: str, realm: str, nonce: str) -> str:
-    """Build the redirect URL that sends the browser to Steam."""
+    """构造将浏览器重定向到 Steam 的地址。"""
     params = {
         "openid.ns": OPENID_NAMESPACE,
         "openid.mode": "checkid_setup",
@@ -54,10 +53,10 @@ def build_login_url(return_to: str, realm: str, nonce: str) -> str:
 
 
 def build_return_to(base_url: str, nonce: str, next_path: str | None = None) -> str:
-    """Attach the nonce (and optional next path) to the callback URL.
+    """将随机值和可选的后续路径附加到回调地址。
 
-    The nonce travels inside ``return_to`` so it comes back even though
-    Steam does not guarantee echoing a custom ``openid.nonce`` field.
+    Steam 不保证返回自定义 ``openid.nonce`` 字段，因此将随机值放入
+    ``return_to``，以确保回调时带回。
     """
     params = {"state": nonce}
     if next_path:
@@ -75,7 +74,7 @@ def _extract_steam_id64(claimed_id: str) -> str:
 
 
 def _is_valid_reply(body: str) -> bool:
-    """``check_authentication`` returns ``is_valid:true``/``is_valid:false``."""
+    """检查 ``check_authentication`` 返回的 ``is_valid`` 字段。"""
     for line in body.splitlines():
         key, _, value = line.partition(":")
         if key.strip().lower() == "is_valid":
@@ -89,10 +88,10 @@ def verify_callback(
     expected_nonce: str,
     timeout: int | None = None,
 ) -> str:
-    """Validate an OpenID callback and return the authenticated SteamID64.
+    """验证 OpenID 回调并返回通过认证的 SteamID64。
 
-    ``args`` is the plain query mapping from the callback request. Raises
-    SteamOpenIDError on any mismatch or failed signature check.
+    ``args`` 是回调请求的查询参数映射。参数不匹配或签名验证失败时
+    抛出 SteamOpenIDError。
     """
     if args.get("openid.mode") != "id_res":
         raise SteamOpenIDError("OpenID response is not a verification result")
@@ -100,23 +99,20 @@ def verify_callback(
     if not expected_return_to or args.get("openid.return_to") != expected_return_to:
         raise SteamOpenIDError("OpenID return_to does not match")
 
-    # If Steam echoed our nonce, it must agree with the session copy.
+    # 如果 Steam 返回随机值，它必须与会话中保存的值一致。
     echoed_nonce = args.get("openid.nonce")
     if echoed_nonce is not None and echoed_nonce != expected_nonce:
         raise SteamOpenIDError("OpenID nonce does not match this session")
 
     steam_id64 = _extract_steam_id64(args.get("openid.claimed_id", ""))
 
-    # Defense in depth: the assertion must cover the fields this check
-    # relies on. Steam signs all of them, but a misbehaving provider that
-    # left the identity out of the signature must not pass.
+    # 纵深防御：签名必须覆盖本次检查依赖的所有字段，不能接受遗漏身份的签名。
     signed = (args.get("openid.signed") or "").split(",")
     for required in ("claimed_id", "return_to", "identity"):
         if required not in signed:
             raise SteamOpenIDError("OpenID assertion omits a required signed field")
 
-    # Verify with the configured Steam endpoint, not a URL supplied by the
-    # callback. Forward only OpenID fields and change mode for verification.
+    # 使用配置的 Steam 端点验签，而非回调提供的地址；只转发 OpenID 字段并修改模式。
     verification = {key: value for key, value in args.items() if key.startswith("openid.")}
     verification["openid.mode"] = "check_authentication"
 

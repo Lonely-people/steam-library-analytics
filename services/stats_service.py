@@ -1,15 +1,12 @@
-"""Statistics aggregation, following the definitions in PLAN.md §7.
+"""按照 PLAN.md 第 7 节的定义聚合统计数据。
 
-Definitions used here (not invented in the frontend):
+这里使用的统计口径：
 
-* Library scope = non-hidden games.
-* Unstarted rate = non-hidden games with 0 minutes / all non-hidden games.
-* Genre share: a multi-genre game's minutes are split evenly across its
-  genres so the total is not double counted; no genre means "uncategorised".
-* Cost per hour and the idle-spend figures only include games whose purchase
-  records are explicitly marked complete, with net paid > 0.
-* Yearly spend groups by calendar year of purchase_date and counts only
-  non-refunded amounts, again limited to non-hidden entries.
+* 游戏库范围为未隐藏的游戏。
+* 未启动率为游玩时间为零的未隐藏游戏数除以未隐藏游戏总数。
+* 多题材游戏的游玩时间平均分配到各题材，避免重复计数；无题材归入“未分类”。
+* 每小时成本和付费吃灰统计仅包含购买记录明确标为完整且净支付大于零的游戏。
+* 年度消费按 purchase_date 的自然年分组，仅统计未隐藏游戏的未退款金额。
 """
 
 from __future__ import annotations
@@ -20,10 +17,10 @@ from typing import Any
 
 from database.db import get_connection
 
-# Non-hidden scope reused by several aggregates.
+# 多个聚合查询共用的未隐藏范围。
 _VISIBLE_ENTRIES = "COALESCE(e.is_hidden, FALSE) = FALSE"
 
-# Net paid per library entry: refunds contribute nothing.
+# 每个游戏库条目的净支付金额：退款不计入。
 _NET_PAID_SQL = (
     "COALESCE((SELECT SUM(CASE WHEN p.status = 'paid' THEN p.paid_amount ELSE 0 END) "
     "FROM steam.purchases p WHERE p.library_id = e.library_id), 0)"
@@ -31,13 +28,12 @@ _NET_PAID_SQL = (
 
 
 def _money(value: Any) -> str:
-    # Money is displayed, so half-up matches what users expect; Python's
-    # default (ROUND_HALF_EVEN) would turn 12.345 into 12.34.
+    # 金额展示采用四舍五入；Python 默认的 ROUND_HALF_EVEN 会将 12.345 舍为 12.34。
     return str(Decimal(value or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
 
 def _rate(numerator: int, denominator: int) -> float | None:
-    # An empty library has no meaningful percentage, rather than a 0% rate.
+    # 空游戏库没有有意义的百分比，而不是 0%。
     if denominator <= 0:
         return None
     return round(numerator * 100.0 / denominator, 2)
@@ -101,10 +97,9 @@ def overview() -> Overview:
 
 
 def genre_breakdown() -> list[dict[str, Any]]:
-    """Play minutes per genre, splitting multi-genre games evenly.
+    """计算各题材的游玩分钟数，将多题材游戏的时间平均分配。
 
-    A game with no genre contributes to a synthetic "uncategorised" bucket
-    (genre_id 0) so the chart still accounts for all playtime.
+    无题材游戏归入虚拟的“未分类”分组（genre_id 为 0），确保图表覆盖全部时间。
     """
     conn = get_connection()
     try:
@@ -121,8 +116,7 @@ def genre_breakdown() -> list[dict[str, Any]]:
     finally:
         conn.close()
 
-    # Count genres per game inside the fetched rows so the split uses the
-    # same data the chart displays.
+    # 从查询结果统计每款游戏的题材数，确保时间分配与图表使用同一份数据。
     genre_count: dict[int, int] = {}
     for game_id, _minutes, genre_id, _zh, _en in rows:
         if genre_id is not None:
@@ -141,19 +135,17 @@ def genre_breakdown() -> list[dict[str, Any]]:
         bucket["minutes"] += float(minutes) / divisor
 
     items = sorted(totals.values(), key=lambda b: b["minutes"], reverse=True)
-    # Round after accumulating each bucket so per-game rounding does not
-    # compound when many games share the same genre.
+    # 各分组累加完毕后再舍入，避免逐游戏舍入造成累计误差。
     for item in items:
         item["minutes"] = round(item["minutes"], 2)
     return items
 
 
 def cost_ranking(*, order: str = "expensive") -> dict[str, list[dict[str, Any]]]:
-    """Paid per-hour ranking, plus the idle-spend board and zero-cost list.
+    """返回付费游戏每小时成本排行、付费吃灰榜和零成本列表。
 
-    Only games with complete purchase records participate. Games with no
-    playtime cannot have a per-hour cost, so they are reported separately
-    as idle spend rather than ranked with a division by zero.
+    仅包含购买记录完整的游戏。没有游玩时间的游戏无法计算每小时成本，
+    因此单独列入吃灰榜，避免除以零。
     """
     conn = get_connection()
     try:
@@ -177,8 +169,7 @@ def cost_ranking(*, order: str = "expensive") -> dict[str, list[dict[str, Any]]]
     for game_id, name, minutes, net_paid in rows:
         net = Decimal(net_paid or 0).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
         minutes = int(minutes)
-        # Zero net spend belongs in its own list even when it has no playtime;
-        # the idle-spend list represents money paid for unplayed games.
+        # 零净支出即使没有游玩时间也单独列出；吃灰榜只表示未玩的付费游戏。
         if net <= 0:
             zero_cost.append({
                 "game_id": game_id,
@@ -215,17 +206,14 @@ def cost_ranking(*, order: str = "expensive") -> dict[str, list[dict[str, Any]]]
 
 
 def yearly_spend() -> list[dict[str, Any]]:
-    """Net paid per calendar year, excluding refunds; undated rows are omitted.
+    """按自然年统计净支付，排除退款和无日期的记录。
 
-    Scoped to non-hidden entries like the other analytics aggregates, so the
-    yearly total stays consistent with ``known_spend`` instead of counting
-    games the user has hidden from the library.
+    与其他统计一样仅包含未隐藏条目，不计入用户隐藏的游戏。
     """
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:
-            # This view reports dated purchase rows even for incomplete
-            # histories; the overview's known_spend has a stricter scope.
+            # 即使购买记录不完整，此处仍统计有日期的记录；总览的 known_spend 范围更严格。
             cur.execute(f"""
                 SELECT EXTRACT(YEAR FROM p.purchase_date)::int AS year,
                        SUM(p.paid_amount) AS paid,
@@ -256,7 +244,7 @@ def yearly_spend() -> list[dict[str, Any]]:
 
 
 def undated_purchase_count() -> int:
-    """Purchase rows without a date, restricted to non-hidden entries."""
+    """统计未隐藏条目中没有日期的购买记录。"""
     conn = get_connection()
     try:
         with conn, conn.cursor() as cur:

@@ -734,6 +734,7 @@
   function t(key, vars) {
     var lang = getLang();
     var value = (DICT[lang] && DICT[lang][key]);
+    // 翻译缺失时先尝试备用语言，仍缺失则显示键名。
     if (value === undefined) {
       value = DICT[FALLBACK][key];
     }

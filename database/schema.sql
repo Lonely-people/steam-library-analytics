@@ -90,6 +90,7 @@ ALTER TABLE steam.library_entries ADD COLUMN IF NOT EXISTS achievements_synced_a
 ALTER TABLE steam.library_entries DROP COLUMN IF EXISTS completion_status;
 ALTER TABLE steam.library_entries DROP COLUMN IF EXISTS progress_percent;
 
+-- 成就计数必须同时未知或同时有效；0 / 0 与尚未同步的 NULL / NULL 不同。
 ALTER TABLE steam.library_entries DROP CONSTRAINT IF EXISTS library_entries_achievements_ck;
 ALTER TABLE steam.library_entries ADD CONSTRAINT library_entries_achievements_ck
     CHECK (

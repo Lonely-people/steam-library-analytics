@@ -245,6 +245,7 @@
       if (next === prev) {
         return;
       }
+      // 避免重复保存；请求失败时恢复原来的选项。
       select.disabled = true;
       select.className = "form-select form-select-sm acq-inline-select " + acqToneClass(next);
       request("/api/games/" + game.game_id, {
@@ -436,6 +437,7 @@
 
   function renderList(body) {
     state.items = body.items || [];
+    // 选择状态仅针对当前渲染的页面，避免沿用旧结果。
     state.selected = {};
     var tbody = qs("games-body");
     tbody.innerHTML = "";
@@ -800,6 +802,8 @@
       }).then(function (body) {
         processedTotal += body.processed;
         failedTotal += body.failed;
+        // 将已完成或跳过的 AppID 带入下一批请求，
+        // 避免本轮反复选择服务端暂时无法处理的游戏。
         var addedSkip = false;
         (body[cfg.skipKey] || []).forEach(function (appid) {
           if (skip.indexOf(appid) === -1) {
@@ -846,6 +850,7 @@
         var stepDisp = cfg.statusDisplay(processedTotal, remaining);
         setBatchStatus(cfg.statusId, stepDisp.key, stepDisp.vars);
 
+        // 批次没有进展时停止，避免请求无限循环。
         if (remaining > 0 && body.processed > 0) {
           bar.classList.add("progress-bar-animated");
           runBatch();
@@ -959,6 +964,8 @@
       game_ids: ids,
       acquisition_type: acq
     };
+    // 未勾选时省略该字段，保留原有的记录完整性设置，
+    // 而不是将其重置为 false。
     if (qs("bulk-complete").checked) {
       payload.purchase_records_complete = true;
     }
